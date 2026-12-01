@@ -13,6 +13,9 @@ const EVENTS: Record<number, { title: string; amountNaira: number }> = {
 export async function POST(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!secret) return NextResponse.json({ error: "Payments are not configured yet." }, { status: 503 });
+  if (secret.startsWith("sk_live_") && process.env.PAYSTACK_LIVE_ENABLED !== "true") {
+    return NextResponse.json({ error: "Live payments are temporarily disabled until order storage and ticket delivery are ready." }, { status: 503 });
+  }
 
   try {
     const body = await request.json();
