@@ -43,7 +43,7 @@ export async function GET() {
       order: "starts_at.asc"
     }).toString();
     const response = await fetch(endpoint, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: { apikey: key },
       cache: "no-store"
     });
     if (!response.ok) {
