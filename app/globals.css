@@ -68,3 +68,34 @@ a{color:inherit;text-decoration:none}
 .footer-inner{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 @media(max-width:800px){.navlinks{display:none}.hero-grid{grid-template-columns:1fr}.hero-art{height:290px}.event-grid{grid-template-columns:repeat(2,1fr)}.section{padding:48px 0}}
 @media(max-width:540px){.container{width:calc(100% - 32px)}.topbar{height:66px}.logo{font-size:24px}.nav-actions .btn-light{display:none}.hero{padding:48px 0 38px}.hero h1{letter-spacing:-2.4px}.hero-art{height:255px}.art-title{font-size:34px}.art-ticket{transform:scale(.82) rotate(9deg);transform-origin:top right;right:14px}.event-grid{grid-template-columns:1fr}.event-image{height:220px}.section h2{font-size:26px}.host-banner{padding:28px 24px;align-items:flex-start;flex-direction:column}.section-head{align-items:flex-start;gap:10px;flex-direction:column}}
+
+/* Paystack checkout */
+.modal-backdrop{position:fixed;inset:0;background:#111a;z-index:50;display:grid;place-items:center;padding:18px;overflow:auto}
+.checkout-modal{position:relative;background:#fff;border-radius:22px;padding:34px;width:min(100%,460px);box-shadow:0 25px 80px #0003}
+.checkout-modal h2{font-family:Manrope,sans-serif;font-size:30px;letter-spacing:-1px;margin:8px 0}
+.modal-close{position:absolute;right:18px;top:18px;border:0;background:#f5f3f0;border-radius:50%;width:38px;height:38px;display:grid;place-items:center}
+.modal-event{font-weight:800;margin:20px 0 12px}
+.modal-meta{display:flex;gap:8px;align-items:center;color:#777;font-size:12px;margin:8px 0}
+.checkout-modal form{display:flex;flex-direction:column;margin-top:22px}
+.checkout-modal label{font-size:12px;font-weight:700;margin:12px 0 7px}
+.checkout-modal input,.checkout-modal select{width:100%;border:1px solid #e6e1dc;border-radius:10px;padding:13px 14px;outline:none;background:#fff;color:#222}
+.checkout-modal input:focus,.checkout-modal select:focus{border-color:var(--orange);box-shadow:0 0 0 3px #f15a351a}
+.checkout-total{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:22px;padding:18px 0;font-size:14px}
+.checkout-total strong{font-size:21px}
+.pay-button{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;padding:15px;border:0;border-radius:11px;background:var(--orange);color:#fff;font-weight:800}
+.pay-button:disabled{opacity:.65;cursor:wait}
+.checkout-error{font-size:12px;color:#c0392b;background:#fff1ef;padding:10px;border-radius:8px}
+.secure-note{display:flex;justify-content:center;align-items:center;gap:7px;color:#888;font-size:11px;margin:14px 0 0}
+.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:540px){.checkout-modal{padding:28px 22px}}
+
+.verify-page{min-height:100vh;background:var(--cream);display:grid;place-items:center;padding:24px}
+.verify-card{width:min(100%,510px);background:#fff;border:1px solid var(--line);border-radius:22px;padding:42px;text-align:center;box-shadow:0 20px 60px #1717170a}
+.verify-icon{margin:35px auto 18px}.verify-icon.success{color:#16834a}.verify-icon.failed{color:#c45a37}
+.verify-card h1{font-family:Manrope,sans-serif;font-size:29px;letter-spacing:-1px;margin:0 0 10px}
+.verify-card p{color:#777;font-size:14px;line-height:1.65}
+.verify-details{display:grid;grid-template-columns:1fr 1.4fr;gap:12px;text-align:left;background:#faf8f6;border-radius:12px;padding:18px;margin:24px 0;font-size:13px}
+.verify-details span{color:#777}.verify-details strong{text-align:right;overflow-wrap:anywhere}
+.verify-details .reference{font-size:10px}.verify-footnote{font-size:11px!important}
+.verify-home{display:inline-block;margin-top:18px}
+@media(max-width:540px){.verify-card{padding:30px 22px}}
