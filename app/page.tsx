@@ -18,18 +18,6 @@ type EventCard = {
   tag: string;
 };
 
-const categoryIcons: Record<string, string> = {
-  Music: "🎤", Social: "☀️", Business: "💡", Food: "🍜", Lifestyle: "🌇", Sports: "🏃"
-};
-const tones = [
-  "linear-gradient(135deg,#ffb56b,#ef6b4a)",
-  "linear-gradient(135deg,#8c66d9,#382a79)",
-  "linear-gradient(135deg,#4fb5a0,#176b72)",
-  "linear-gradient(135deg,#f5a64b,#d34b37)",
-  "linear-gradient(135deg,#ee8b9b,#804a9d)",
-  "linear-gradient(135deg,#8bc56b,#277b5b)"
-];
-const categories = ["All events","Music","Social","Business","Food","Lifestyle"];
 
 export default function Home() {
   const [events,setEvents] = useState<EventCard[]>([]);
@@ -111,8 +99,8 @@ export default function Home() {
           <label htmlFor="ticket-quantity">Number of tickets</label><select id="ticket-quantity" value={quantity} onChange={e=>setQuantity(Number(e.target.value))}>{[1,2,3,4,5,6,7,8,9,10].map(n=><option key={n} value={n}>{n}</option>)}</select>
           <div className="checkout-total"><span>Total</span><strong>₦{(selected.amount*quantity).toLocaleString("en-NG")}</strong></div>
           {error && <p className="checkout-error" role="alert">{error}</p>}
-          <button className="pay-button" type="submit" disabled={busy}>{busy?<><LoaderCircle size={17} className="spin"/> Connecting to Paystack…</>:<>Continue to Paystack <ArrowRight size={16}/></>}</button>
-          <p className="secure-note"><Ticket size={14}/> Your payment is processed securely by Paystack.</p>
+          <button className="pay-button" type="submit" disabled={true}>{busy?<><LoaderCircle size={17} className="spin"/> Connecting to Paystack…</>:<>Checkout coming soon <ArrowRight size={16}/></>}</button>
+          <p className="secure-note"><Ticket size={14}/> Checkout will open once ticket inventory and order confirmation are fully connected.</p>
         </form>
       </section>
     </div>}
