@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, CircleAlert, LoaderCircle } from "lucide-react";
 
 type Result = { status: "success" | "failed"; reference?: string; amount?: number; currency?: string; eventTitle?: string; quantity?: number; message?: string };
 
-export default function VerifyPayment() {
+function VerifyPaymentContent() {
   const params = useSearchParams();
   const reference = params.get("reference");
   const [result,setResult] = useState<Result | null>(null);
@@ -31,4 +31,8 @@ export default function VerifyPayment() {
       <><CircleAlert className="verify-icon failed" size={54}/><h1>Payment not confirmed</h1><p>{result?.message || "We couldn't confirm this transaction."}</p><p className="verify-footnote">If your account was debited, please contact Boleto support with your payment reference before attempting another payment.</p></>}
     <Link className="btn btn-dark verify-home" href="/">Back to Boleto</Link>
   </section></main>;
+}
+
+export default function VerifyPayment() {
+  return <Suspense fallback={<main className="verify-page"><section className="verify-card"><a className="logo" href="/">boleto<span>.</span></a><p>Loading payment details…</p></section></main>}><VerifyPaymentContent /></Suspense>;
 }
