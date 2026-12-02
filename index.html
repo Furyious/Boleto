@@ -6,6 +6,8 @@
   <title>Boleto — Malete &amp; Ilorin Party Passes</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://js.paystack.co/v1/inline.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script>
     tailwind.config = {
       darkMode: "class",
@@ -204,7 +206,11 @@
           </div>
           <div>
             <label class="block text-[11px] text-zinc-400 mb-1">Date &amp; Time</label>
-            <input id="np-date" required placeholder="e.g. Sat, Dec 26 • 10:00 PM" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+            <input id="np-date" type="datetime-local" required class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Tickets available per tier</label>
+            <input id="np-quantity" type="number" min="1" max="100000" value="100" required class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
           </div>
           <div>
             <label class="block text-[11px] text-zinc-400 mb-1">DJ / Lineup</label>
@@ -341,9 +347,6 @@
 
         <button type="submit" class="w-full py-3 rounded-xl bg-mint text-obsidian font-extrabold text-sm">
           Pay with Paystack
-        </button>
-        <button type="button" onclick="simulateInstantPass()" class="w-full py-2 rounded-xl bg-obsidian border border-line text-xs font-semibold text-zinc-300 hover:border-mint">
-          Simulate Instant Pass (Local Test)
         </button>
       </form>
     </div>
@@ -1227,5 +1230,600 @@
     renderParties();
     renderAdmin();
   </script>
+
+<script>
+  const BOLETO_SUPABASE_URL = "https://pxaynmfkvwcnwbapqpmf.supabase.co";
+  const BOLETO_SUPABASE_KEY = "sb_publishable_r1h6b02wKriSDuKr2Hae5w_mfTEd8eW";
+  const BOLETO_PENDING_PAYMENT_KEY = "boleto_pending_payment";
+  const BOLETO_PASSES_KEY = "boleto_verified_passes";
+  const sb = window.supabase.createClient(BOLETO_SUPABASE_URL, BOLETO_SUPABASE_KEY);
+  let boletoOrganizer = null;
+  let pendingPartyFiles = [];
+  let activePartyImages = [];
+
+  function safeText(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  }
+  function formatNGN(amount) {
+    return "₦" + Number(amount || 0).toLocaleString("en-NG");
+  }
+  function dateLabel(value) {
+    return new Date(value).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" });
+  }
+  function getPartyTimestamp(party) {
+    return party && party.eventTimestamp ? new Date(party.eventTimestamp).getTime() : Date.now();
+  }
+  function formatCountdown(targetTs) {
+    const diff = Math.max(0, targetTs - Date.now());
+    const days = Math.floor(diff / 86400000);
+    const hours = Math.floor((diff % 86400000) / 3600000);
+    const mins = Math.floor((diff % 3600000) / 60000);
+    const secs = Math.floor((diff % 60000) / 1000);
+    const pad = n => String(n).padStart(2, "0");
+    return days > 0 ? days + "d " + pad(hours) + "h " + pad(mins) + "m " + pad(secs) + "s" : pad(hours) + "h " + pad(mins) + "m " + pad(secs) + "s";
+  }
+  function saveState() {
+    try { localStorage.setItem(BOLETO_PASSES_KEY, JSON.stringify(state.passes || [])); } catch (_) {}
+  }
+  function loadLocalPasses() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(BOLETO_PASSES_KEY) || "[]");
+      state.passes = Array.isArray(saved) ? saved : [];
+    } catch (_) { state.passes = []; }
+  }
+  function showToast(message) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove("hidden");
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
+  }
+  function partyFromRow(row) {
+    const tiers = (row.ticket_types || []).filter(t => t.is_active).map(t => ({
+      id: t.id, name: t.name, price: Number(t.price_kobo) / 100,
+      quantityTotal: t.quantity_total, quantitySold: t.quantity_sold,
+      quantityReserved: t.quantity_reserved || 0
+    }));
+    const images = (row.event_images || []).sort((a,b) => a.position - b.position).map(x => x.image_url);
+    if (row.cover_image_url && !images.includes(row.cover_image_url)) images.unshift(row.cover_image_url);
+    return {
+      id: row.id, title: row.title, city: row.city, vibe: row.category || "Party",
+      venue: row.venue_name, date: dateLabel(row.starts_at), eventTimestamp: row.starts_at,
+      dj: row.lineup || "Featured Lineup", spotlight: !!row.is_spotlight,
+      images: images.length ? images : GALLERY_SETS.rave, tiers: tiers
+    };
+  }
+  async function loadParties() {
+    const { data, error } = await sb.from("events")
+      .select("id,title,category,venue_name,city,starts_at,cover_image_url,lineup,is_spotlight,status,ticket_types(id,name,price_kobo,quantity_total,quantity_sold,quantity_reserved,is_active),event_images(image_url,position)")
+      .eq("status", "published").order("starts_at", { ascending: true });
+    if (error) {
+      console.error(error);
+      showToast("Could not load parties. Please refresh.");
+      return;
+    }
+    state.parties = (data || []).map(partyFromRow);
+    state.spotlightPartyIdx = 0;
+    state.spotlightSlideIdx = 0;
+    renderSpotlight();
+    renderParties();
+    if (state.tab === "admin") renderAdmin();
+  }
+  async function ensureOrganizer() {
+    if (!state.user) throw new Error("Please log in first.");
+    const { data: existing, error } = await sb.from("organizers")
+      .select("id,name,slug,owner_id").eq("owner_id", state.user.id).maybeSingle();
+    if (error) throw error;
+    if (existing) { boletoOrganizer = existing; return existing; }
+    const emailName = (state.user.email || "organizer").split("@")[0];
+    const displayName = (state.user.user_metadata && state.user.user_metadata.full_name) || emailName;
+    const slugBase = emailName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "organizer";
+    const created = await sb.from("organizers").insert({
+      owner_id: state.user.id, name: displayName, slug: slugBase + "-" + state.user.id.slice(0, 8),
+      contact_email: state.user.email
+    }).select("id,name,slug,owner_id").single();
+    if (created.error) throw created.error;
+    boletoOrganizer = created.data;
+    return created.data;
+  }
+  function setTab(tab) {
+    state.tab = tab;
+    ["explore", "passes", "admin", "scan"].forEach(t => {
+      const view = document.getElementById("view-" + t);
+      if (view) view.classList.toggle("hidden", t !== tab);
+      const nav = document.getElementById("nav-" + t);
+      if (nav) nav.className = t === tab ? "px-3 py-1.5 rounded-lg font-semibold bg-mint/15 text-mint" : "px-3 py-1.5 rounded-lg font-medium text-zinc-400 hover:text-white";
+      const bnav = document.getElementById("bnav-" + t);
+      if (bnav) bnav.className = t === tab ? "py-2.5 flex flex-col items-center gap-0.5 font-semibold text-mint" : "py-2.5 flex flex-col items-center gap-0.5 text-zinc-400";
+    });
+    if (tab === "explore") { renderSpotlight(); renderParties(); }
+    if (tab === "passes") renderPasses();
+    if (tab === "admin" || tab === "scan") {
+      if (!state.user) { openAuthModal("login"); showToast("Log in to access organizer tools."); return; }
+      ensureOrganizer().then(() => { if (tab === "admin") renderAdmin(); }).catch(e => showToast(e.message || "Organizer access unavailable."));
+    }
+  }
+  function setCity(city) {
+    state.city = city;
+    ["All", "Malete", "Ilorin"].forEach(c => {
+      const btn = document.getElementById("city-" + c);
+      if (btn) btn.className = c === city ? "px-2.5 py-1 rounded-lg font-semibold bg-white text-obsidian" : "px-2.5 py-1 rounded-lg font-medium text-zinc-400 hover:text-white";
+    });
+    state.spotlightPartyIdx = 0; renderSpotlight(); renderParties();
+  }
+  function setVibe(vibe) {
+    state.vibe = vibe;
+    document.querySelectorAll(".vibe-btn").forEach(btn => {
+      const active = btn.dataset.vibe === vibe;
+      btn.className = active ? "vibe-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-mint text-obsidian shrink-0" : "vibe-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-surface border border-line text-zinc-300 hover:text-white shrink-0";
+    });
+    renderParties();
+  }
+  function getSpotlightPool() {
+    const featured = state.parties.filter(p => p.spotlight);
+    const base = featured.length ? featured : state.parties;
+    if (state.city === "All") return base;
+    const matching = base.filter(p => p.city === state.city);
+    return matching.length ? matching : base;
+  }
+  function cycleSpotlight(step) {
+    const pool = getSpotlightPool();
+    if (!pool.length) return;
+    state.spotlightPartyIdx = (state.spotlightPartyIdx + (step || 1) + pool.length) % pool.length;
+    state.spotlightSlideIdx = 0; renderSpotlight();
+  }
+  async function togglePartySpotlight(partyId) {
+    if (!state.user) { openAuthModal("login"); return; }
+    const party = state.parties.find(p => p.id === partyId);
+    if (!party) return;
+    const { error } = await sb.from("events").update({ is_spotlight: !party.spotlight }).eq("id", partyId);
+    if (error) { showToast("Could not update Spotlight."); return; }
+    party.spotlight = !party.spotlight;
+    renderSpotlight(); renderAdmin();
+    showToast(party.spotlight ? "Added to Spotlight." : "Removed from Spotlight.");
+  }
+  function updateCountdowns() {
+    const pool = getSpotlightPool();
+    const item = pool.length ? pool[state.spotlightPartyIdx % pool.length] : null;
+    const spot = document.getElementById("spotlight-countdown");
+    if (spot && item) spot.textContent = "⏳ " + formatCountdown(getPartyTimestamp(item));
+    const detail = document.getElementById("detail-countdown");
+    if (detail && state.detailPartyId) {
+      const p = state.parties.find(x => x.id === state.detailPartyId);
+      if (p) detail.textContent = "⏳ " + formatCountdown(getPartyTimestamp(p));
+    }
+  }
+  function renderSpotlight() {
+    const pool = getSpotlightPool();
+    const item = pool.length ? pool[state.spotlightPartyIdx % pool.length] : null;
+    const title = document.getElementById("spotlight-title");
+    if (!item) {
+      title.textContent = "Discover your next party";
+      document.getElementById("spotlight-sub").textContent = "New events will appear here when organizers publish them.";
+      document.getElementById("spotlight-lineup").textContent = "";
+      document.getElementById("spotlight-tiers").innerHTML = "";
+      document.getElementById("spotlight-city").textContent = "BOLETO";
+      document.getElementById("spotlight-vibe").textContent = "LIVE EVENTS";
+      document.getElementById("spotlight-countdown").textContent = "";
+      document.getElementById("spotlight-slides").innerHTML = "";
+      document.getElementById("spotlight-btn").disabled = true;
+      document.getElementById("spotlight-detail-btn").disabled = true;
+      document.getElementById("spotlight-counter").classList.add("hidden");
+      document.getElementById("spotlight-prev").classList.add("hidden");
+      document.getElementById("spotlight-next").classList.add("hidden");
+      document.getElementById("spotlight-dots").innerHTML = "";
+      return;
+    }
+    document.getElementById("spotlight-btn").disabled = false;
+    document.getElementById("spotlight-detail-btn").disabled = false;
+    const imgs = item.images && item.images.length ? item.images : GALLERY_SETS.rave;
+    const slide = state.spotlightSlideIdx % imgs.length;
+    document.getElementById("spotlight-slides").innerHTML = '<img src="' + safeText(imgs[slide]) + '" alt="' + safeText(item.title) + '" class="w-full h-full object-cover ken-burns" />';
+    document.getElementById("spotlight-city").textContent = item.city.toUpperCase() + " • " + item.date;
+    document.getElementById("spotlight-vibe").textContent = item.vibe.toUpperCase();
+    title.textContent = item.title;
+    const available = item.tiers.filter(t => t.quantityTotal > t.quantitySold + t.quantityReserved);
+    const minPrice = available.length ? Math.min(...available.map(t => t.price)) : 0;
+    document.getElementById("spotlight-sub").textContent = item.venue + " • From " + formatNGN(minPrice);
+    document.getElementById("spotlight-lineup").textContent = "🎧 " + (item.dj || "Featured Lineup") + " • " + item.date;
+    document.getElementById("spotlight-tiers").innerHTML = item.tiers.map((t, i) =>
+      '<button type="button" onclick="openCheckout(\'' + item.id + '\',' + i + ')" class="px-2.5 py-1 rounded-lg bg-obsidian/85 border border-line hover:border-mint text-[11px] flex items-center gap-1.5"><span class="text-zinc-200 font-semibold">' + safeText(t.name) + '</span><span class="font-mono text-mint font-extrabold">' + formatNGN(t.price) + '</span></button>'
+    ).join("");
+    document.getElementById("spotlight-btn").onclick = () => openCheckout(item.id, 0);
+    document.getElementById("spotlight-detail-btn").onclick = () => openDetailModal(item.id);
+    const counter = document.getElementById("spotlight-counter");
+    if (pool.length > 1) {
+      counter.textContent = (state.spotlightPartyIdx % pool.length + 1) + "/" + pool.length;
+      counter.classList.remove("hidden");
+      ["spotlight-prev","spotlight-next"].forEach(id => { const el=document.getElementById(id); el.classList.remove("hidden"); el.classList.add("flex"); });
+    } else {
+      counter.classList.add("hidden");
+      ["spotlight-prev","spotlight-next"].forEach(id => { const el=document.getElementById(id); el.classList.add("hidden"); el.classList.remove("flex"); });
+    }
+    document.getElementById("spotlight-dots").innerHTML = pool.map((p,i) =>
+      '<button type="button" title="' + safeText(p.title) + '" onclick="state.spotlightPartyIdx=' + i + ';state.spotlightSlideIdx=0;renderSpotlight();" class="h-2 rounded-full ' + (i === state.spotlightPartyIdx % pool.length ? "w-5 bg-mint" : "w-2 bg-zinc-600") + '"></button>'
+    ).join("");
+    updateCountdowns();
+  }
+  function renderParties() {
+    const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
+    const filtered = state.parties.filter(p =>
+      (state.city === "All" || p.city === state.city) &&
+      (state.vibe === "All" || p.vibe === state.vibe) &&
+      (!query || [p.title,p.venue,p.dj,p.city].some(x => String(x || "").toLowerCase().includes(query)))
+    );
+    const grid = document.getElementById("parties-grid");
+    if (!filtered.length) {
+      grid.innerHTML = '<div class="col-span-full p-8 text-center rounded-2xl bg-surface border border-line text-xs text-zinc-400">No published parties match your filters yet.</div>';
+      return;
+    }
+    grid.innerHTML = filtered.map(p => {
+      const image = p.images && p.images[0] ? p.images[0] : "";
+      const available = p.tiers.filter(t => t.quantityTotal > t.quantitySold + t.quantityReserved);
+      const minPrice = available.length ? Math.min(...available.map(t => t.price)) : 0;
+      return '<div class="rounded-2xl bg-surface border border-line overflow-hidden flex flex-col">' +
+        '<div class="relative h-44 bg-obsidian cursor-pointer" onclick="openDetailModal(\'' + p.id + '\')">' +
+        (image ? '<img src="' + safeText(image) + '" alt="' + safeText(p.title) + '" class="w-full h-full object-cover" />' : '') +
+        '<div class="absolute top-2.5 left-2.5 flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] font-bold text-gold">' + safeText(p.city) + '</span><span class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-200">' + safeText(p.vibe) + '</span></div></div>' +
+        '<div class="p-4 flex-1 flex flex-col justify-between gap-3"><div><p class="text-[11px] text-zinc-400">' + safeText(p.date) + ' • ' + safeText(p.venue) + '</p><h3 class="font-extrabold text-sm text-white mt-0.5 cursor-pointer hover:text-mint" onclick="openDetailModal(\'' + p.id + '\')">' + safeText(p.title) + '</h3><p class="text-xs text-zinc-400 mt-1">' + safeText(p.dj) + '</p></div>' +
+        '<div class="flex items-center justify-between pt-2 border-t border-line"><div><span class="text-[10px] text-zinc-400 block">From</span><span class="font-mono text-sm font-extrabold text-mint">' + formatNGN(minPrice) + '</span></div><div class="flex items-center gap-1.5"><button type="button" onclick="openDetailModal(\'' + p.id + '\')" class="px-2.5 py-2 rounded-xl bg-obsidian border border-line text-xs font-semibold text-zinc-200 hover:border-mint">View</button><button type="button" onclick="openCheckout(\'' + p.id + '\')" class="px-3.5 py-2 rounded-xl bg-mint text-obsidian font-extrabold text-xs"' + (available.length ? "" : " disabled") + '>Buy</button></div></div></div></div>';
+    }).join("");
+  }
+  function openDetailModal(partyId) {
+    state.detailPartyId = partyId; state.detailPhotoIdx = 0;
+    renderDetailModal(); document.getElementById("detail-modal").classList.remove("hidden");
+  }
+  function closeDetailModal() {
+    state.detailPartyId = null; document.getElementById("detail-modal").classList.add("hidden");
+  }
+  function stepDetailPhoto(step) {
+    const p = state.parties.find(x => x.id === state.detailPartyId);
+    if (!p || !p.images.length) return;
+    state.detailPhotoIdx = (state.detailPhotoIdx + step + p.images.length) % p.images.length;
+    renderDetailModal();
+  }
+  function renderDetailModal() {
+    const p = state.parties.find(x => x.id === state.detailPartyId);
+    if (!p) return;
+    const images = p.images || [];
+    document.getElementById("detail-img").style.display = images.length ? "block" : "none";
+    if (images.length) document.getElementById("detail-img").src = images[state.detailPhotoIdx % images.length];
+    document.getElementById("detail-photo-count").textContent = images.length ? (state.detailPhotoIdx + 1) + "/" + images.length : "0/0";
+    document.getElementById("detail-countdown").textContent = "⏳ " + formatCountdown(getPartyTimestamp(p));
+    document.getElementById("detail-meta").textContent = p.city + " • " + p.vibe + " • " + p.date;
+    document.getElementById("detail-title").textContent = p.title;
+    document.getElementById("detail-venue-dj").textContent = p.venue + " — " + p.dj;
+    document.getElementById("detail-tiers").innerHTML = p.tiers.map(t =>
+      '<div class="p-3 rounded-xl bg-obsidian border border-line flex items-center justify-between"><span class="text-xs font-semibold text-zinc-200">' + safeText(t.name) + '</span><span class="font-mono text-xs font-extrabold text-mint">' + formatNGN(t.price) + '</span></div>'
+    ).join("");
+    document.getElementById("detail-checkout-btn").onclick = () => { closeDetailModal(); openCheckout(p.id); };
+  }
+  function openCheckout(partyId, tierIdx) {
+    const p = state.parties.find(x => x.id === partyId);
+    if (!p || !p.tiers.length) { showToast("Tickets are not available for this party."); return; }
+    state.checkoutPartyId = p.id;
+    state.checkoutTierIndex = Math.min(Math.max(Number(tierIdx) || 0, 0), p.tiers.length - 1);
+    document.getElementById("co-party-title").textContent = p.title;
+    document.getElementById("co-qty").value = 1;
+    if (state.user) {
+      document.getElementById("co-name").value = (state.user.user_metadata && state.user.user_metadata.full_name) || "";
+      document.getElementById("co-email").value = state.user.email || "";
+    }
+    renderCheckoutTiers(); updateCheckoutTotal();
+    document.getElementById("checkout-modal").classList.remove("hidden");
+  }
+  function closeCheckout() {
+    state.checkoutPartyId = null; document.getElementById("checkout-modal").classList.add("hidden");
+  }
+  function renderCheckoutTiers() {
+    const p = state.parties.find(x => x.id === state.checkoutPartyId);
+    if (!p) return;
+    document.getElementById("co-tiers").innerHTML = p.tiers.map((t,i) => {
+      const active = i === state.checkoutTierIndex;
+      const available = t.quantityTotal - t.quantitySold - t.quantityReserved;
+      return '<button type="button" onclick="state.checkoutTierIndex=' + i + ';renderCheckoutTiers();updateCheckoutTotal();" class="p-3 rounded-xl border text-left flex items-center justify-between ' + (active ? "bg-mint/10 border-mint text-white" : "bg-obsidian border-line text-zinc-300") + '"' + (available <= 0 ? " disabled" : "") + '><span class="text-xs font-bold">' + safeText(t.name) + '</span><span class="font-mono text-xs font-extrabold text-mint">' + formatNGN(t.price) + ' · ' + Math.max(0,available) + ' left</span></button>';
+    }).join("");
+  }
+  function updateCheckoutTotal() {
+    const p = state.parties.find(x => x.id === state.checkoutPartyId);
+    if (!p) return;
+    const t = p.tiers[state.checkoutTierIndex] || {price:0};
+    const qty = Math.min(10, Math.max(1, parseInt(document.getElementById("co-qty").value,10) || 1));
+    document.getElementById("co-qty").value = qty;
+    document.getElementById("co-total").textContent = formatNGN(t.price * qty);
+  }
+  async function handleCheckoutSubmit(e) {
+    e.preventDefault();
+    const p = state.parties.find(x => x.id === state.checkoutPartyId);
+    const tier = p && p.tiers[state.checkoutTierIndex];
+    if (!tier || !tier.id) { showToast("This ticket type is not connected to checkout."); return; }
+    const quantity = Math.min(10, Math.max(1, parseInt(document.getElementById("co-qty").value,10) || 1));
+    const email = document.getElementById("co-email").value.trim().toLowerCase();
+    if (!email) { showToast("Enter your email address."); return; }
+    const submit = document.querySelector('#co-form button[type="submit"]');
+    submit.disabled = true; submit.textContent = "Starting secure checkout…";
+    try {
+      const response = await fetch(BOLETO_SUPABASE_URL + "/functions/v1/paystack-initialize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": BOLETO_SUPABASE_KEY },
+        body: JSON.stringify({ ticketTypeId: tier.id, email: email, quantity: quantity })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.authorization_url || !result.reference) throw new Error(result.error || "Could not start payment.");
+      localStorage.setItem(BOLETO_PENDING_PAYMENT_KEY, JSON.stringify({reference:result.reference,email:email}));
+      window.location.assign(result.authorization_url);
+    } catch (err) {
+      showToast(err.message || "Checkout failed. Please try again.");
+      submit.disabled = false; submit.textContent = "Pay with Paystack";
+    }
+  }
+  async function verifyReturnedPayment(reference) {
+    const box = document.getElementById("toast");
+    showToast("Verifying your Paystack payment…");
+    try {
+      const response = await fetch(BOLETO_SUPABASE_URL + "/functions/v1/paystack-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": BOLETO_SUPABASE_KEY },
+        body: JSON.stringify({reference:reference})
+      });
+      const result = await response.json();
+      if (!response.ok || result.status !== "success") throw new Error(result.message || "Payment could not be verified.");
+      const current = JSON.parse(localStorage.getItem(BOLETO_PASSES_KEY) || "[]");
+      const issued = (result.tickets || []).map(t => ({
+        code:t.code, partyTitle:result.eventTitle, tierName:"Ticket", amount:Number(result.amount || 0) / Math.max(1,Number(result.quantity || 1)) / 100,
+        buyerName:"Ticket holder", buyerEmail:"", city:"", date:"", checkedIn:t.status === "used", reference:result.reference
+      }));
+      const merged = issued.filter(t => !current.some(x => x.code === t.code)).concat(current);
+      state.passes = merged; saveState();
+      localStorage.removeItem(BOLETO_PENDING_PAYMENT_KEY);
+      history.replaceState({}, document.title, window.location.pathname);
+      showToast("Payment verified. Your ticket(s) are ready.");
+      setTab("passes"); renderPasses();
+    } catch (err) {
+      showToast(err.message || "Payment verification failed. Keep your payment reference for support.");
+    }
+  }
+  function updatePassCounters() {
+    const n = (state.passes || []).length;
+    const d = document.getElementById("pass-count-desktop");
+    const m = document.getElementById("pass-count-mobile");
+    if (d) d.textContent = n; if (m) m.textContent = n;
+  }
+  function renderPasses() {
+    updatePassCounters();
+    const list = document.getElementById("passes-list");
+    if (!state.passes || !state.passes.length) {
+      list.innerHTML = '<div class="col-span-full p-8 text-center rounded-2xl bg-surface border border-line text-xs text-zinc-400">No verified passes yet. Buy a pass from Explore.</div>';
+      return;
+    }
+    list.innerHTML = state.passes.map((p,i) =>
+      '<div class="p-4 rounded-2xl bg-surface border border-line flex items-center justify-between gap-3"><div class="min-w-0 space-y-1"><div class="flex items-center gap-2"><span class="font-mono text-xs font-extrabold text-mint break-all">' + safeText(p.code) + '</span><span class="px-2 py-0.5 rounded text-[10px] font-bold ' + (p.checkedIn ? "bg-emerald-500/20 text-emerald-300" : "bg-gold/15 text-gold") + '">' + (p.checkedIn ? "CHECKED IN" : "VALID") + '</span></div><h3 class="font-extrabold text-sm text-white truncate">' + safeText(p.partyTitle) + '</h3><p class="text-xs text-zinc-400">' + safeText(p.tierName) + ' • ' + formatNGN(p.amount) + '</p><p class="text-[11px] text-zinc-500">' + safeText(p.reference || "") + '</p></div><div id="qr-' + i + '" class="p-2 rounded-xl bg-white shrink-0"></div></div>'
+    ).join("");
+    if (window.QRCode) state.passes.forEach((p,i) => {
+      const el = document.getElementById("qr-" + i);
+      if (el) new QRCode(el,{text:p.code,width:76,height:76,correctLevel:QRCode.CorrectLevel.M});
+    });
+  }
+  function renderCustomTierRows() {
+    const wrap = document.getElementById("np-tiers-list");
+    if (!wrap) return;
+    wrap.innerHTML = draftTiers.map((t,i) =>
+      '<div class="flex items-center gap-2"><input type="text" value="' + safeText(t.name) + '" oninput="draftTiers[' + i + '].name=this.value" placeholder="Tier name" class="flex-1 px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" /><input type="number" min="0" step="100" value="' + Number(t.price) + '" oninput="draftTiers[' + i + '].price=Number(this.value)" placeholder="Price ₦" class="w-28 px-3 py-2 rounded-xl bg-obsidian border border-line font-mono text-xs text-white" />' +
+      (draftTiers.length > 1 ? '<button type="button" onclick="removeDraftTier(' + i + ')" class="px-2.5 py-2 rounded-xl bg-obsidian border border-line text-xs text-rose-400">✕</button>' : "") + '</div>'
+    ).join("");
+  }
+  function addDraftTier() { draftTiers.push({name:"Custom Tier",price:5000}); renderCustomTierRows(); }
+  function removeDraftTier(i) { if (draftTiers.length > 1) { draftTiers.splice(i,1); renderCustomTierRows(); } }
+  function handleLocalPartyPhotos(e) {
+    pendingPartyFiles = Array.from(e.target.files || []);
+    pendingPartyImages = pendingPartyFiles.map(f => URL.createObjectURL(f));
+    document.getElementById("np-file-label").textContent = pendingPartyFiles.length + " photo(s) selected";
+    renderPartyImagePreview();
+  }
+  function renderPartyImagePreview() {
+    const wrap = document.getElementById("np-preview");
+    wrap.innerHTML = pendingPartyImages.map((src,i) =>
+      '<div class="relative w-16 h-16 rounded-xl overflow-hidden border border-line"><img src="' + src + '" alt="Preview ' + i + '" class="w-full h-full object-cover" /><button type="button" onclick="removePendingPhoto(' + i + ')" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-obsidian/90 text-[10px] text-white">✕</button></div>'
+    ).join("");
+  }
+  function removePendingPhoto(i) {
+    if (pendingPartyImages[i]) URL.revokeObjectURL(pendingPartyImages[i]);
+    pendingPartyImages.splice(i,1); pendingPartyFiles.splice(i,1);
+    document.getElementById("np-file-label").textContent = pendingPartyFiles.length ? pendingPartyFiles.length + " photo(s) selected" : "Choose photos from your device (multiple allowed)";
+    renderPartyImagePreview();
+  }
+  async function handleCreateParty(e) {
+    e.preventDefault();
+    if (!state.user) { openAuthModal("login"); return; }
+    const title = document.getElementById("np-title").value.trim();
+    const city = document.getElementById("np-city").value;
+    const vibe = document.getElementById("np-vibe").value;
+    const venue = document.getElementById("np-venue").value.trim();
+    const startValue = document.getElementById("np-date").value;
+    const startsAt = new Date(startValue);
+    const dj = document.getElementById("np-dj").value.trim();
+    const stock = Number(document.getElementById("np-quantity").value);
+    const spotlight = !!document.getElementById("np-spotlight").checked;
+    if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= Date.now()) { showToast("Choose a future event date and time."); return; }
+    if (!Number.isInteger(stock) || stock < 1 || stock > 100000) { showToast("Enter a valid ticket quantity."); return; }
+    const tiers = draftTiers.map(t => ({name:String(t.name || "").trim(),price:Number(t.price)})).filter(t => t.name && Number.isFinite(t.price) && t.price >= 0);
+    if (!tiers.length) { showToast("Add at least one valid ticket tier."); return; }
+    const submit = e.target.querySelector('button[type="submit"]');
+    submit.disabled = true; submit.textContent = "Publishing…";
+    try {
+      const organizer = await ensureOrganizer();
+      const created = await sb.from("events").insert({
+        organizer_id:organizer.id,title:title,category:vibe,venue_name:venue,city:city,
+        starts_at:startsAt.toISOString(),lineup:dj || "Boleto Lineup",is_spotlight:spotlight,status:"published"
+      }).select("id").single();
+      if (created.error) throw created.error;
+      const eventId = created.data.id;
+      const tierRows = tiers.map(t => ({
+        event_id:eventId,name:t.name,price_kobo:Math.round(t.price * 100),currency:"NGN",
+        quantity_total:stock,quantity_sold:0,quantity_reserved:0,is_active:true
+      }));
+      const tierInsert = await sb.from("ticket_types").insert(tierRows);
+      if (tierInsert.error) throw tierInsert.error;
+      const imageRows = [];
+      for (let i=0;i<pendingPartyFiles.length;i++) {
+        const file = pendingPartyFiles[i];
+        const ext = (file.name.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi,"").toLowerCase() || "jpg";
+        const path = state.user.id + "/" + eventId + "/" + crypto.randomUUID() + "." + ext;
+        const upload = await sb.storage.from("event-images").upload(path,file,{contentType:file.type || "image/jpeg",upsert:false});
+        if (upload.error) throw upload.error;
+        const publicUrl = sb.storage.from("event-images").getPublicUrl(path).data.publicUrl;
+        imageRows.push({event_id:eventId,image_url:publicUrl,position:i});
+      }
+      if (imageRows.length) {
+        const imgs = await sb.from("event_images").insert(imageRows);
+        if (imgs.error) throw imgs.error;
+        await sb.from("events").update({cover_image_url:imageRows[0].image_url}).eq("id",eventId);
+      }
+      pendingPartyImages.forEach(src => URL.revokeObjectURL(src));
+      pendingPartyFiles = []; pendingPartyImages = [];
+      draftTiers = [{name:"Regular",price:3500},{name:"VIP",price:12000}];
+      renderCustomTierRows(); document.getElementById("np-file-label").textContent = "Choose photos from your device (multiple allowed)";
+      renderPartyImagePreview(); e.target.reset();
+      await loadParties(); await renderAdmin();
+      showToast("Party published successfully.");
+    } catch (err) {
+      console.error(err); showToast(err.message || "Could not publish party.");
+    } finally {
+      submit.disabled = false; submit.textContent = "Publish Party";
+    }
+  }
+  async function renderAdmin() {
+    if (!state.user) return;
+    const rev = document.getElementById("admin-total-rev");
+    const container = document.getElementById("admin-party-revenue");
+    container.innerHTML = '<div class="text-xs text-zinc-400">Loading organizer data…</div>';
+    try {
+      const organizer = await ensureOrganizer();
+      const {data:events,error:eventError} = await sb.from("events")
+        .select("id,title,city,category,is_spotlight,ticket_types(id,name,price_kobo,quantity_total,quantity_sold)")
+        .eq("organizer_id",organizer.id).order("created_at",{ascending:false});
+      if (eventError) throw eventError;
+      const {data:orders,error:ordersError} = await sb.from("orders")
+        .select("status,total_kobo,order_items(ticket_type_id,quantity,line_total_kobo)").eq("status","paid");
+      if (ordersError) throw ordersError;
+      const {data:tickets,error:ticketsError} = await sb.from("tickets")
+        .select("event_id,status").in("event_id",(events || []).map(x=>x.id).length ? (events || []).map(x=>x.id) : ["00000000-0000-0000-0000-000000000000"]);
+      if (ticketsError) throw ticketsError;
+      const typeToEvent = {};
+      (events || []).forEach(ev => (ev.ticket_types || []).forEach(tt => {typeToEvent[tt.id]=ev.id;}));
+      const revenue = {}, sold = {};
+      (orders || []).forEach(order => (order.order_items || []).forEach(item => {
+        const eventId = typeToEvent[item.ticket_type_id];
+        if (eventId) { revenue[eventId]=(revenue[eventId] || 0)+Number(item.line_total_kobo || 0); sold[eventId]=(sold[eventId] || 0)+Number(item.quantity || 0); }
+      }));
+      const total = Object.values(revenue).reduce((a,b)=>a+b,0);
+      rev.textContent = formatNGN(total / 100);
+      container.innerHTML = (events || []).map(ev => {
+        const atGate = (tickets || []).filter(t=>t.event_id===ev.id && t.status==="used").length;
+        return '<div class="p-3.5 rounded-2xl bg-card border border-line flex items-center justify-between gap-3"><div class="min-w-0"><div class="flex items-center gap-1.5"><span class="text-[10px] font-mono text-mint uppercase">' + safeText(ev.city) + ' • ' + safeText(ev.category) + '</span>' + (ev.is_spotlight ? '<span class="px-1.5 py-0.5 rounded bg-mint/15 text-mint font-mono text-[9px] font-bold">SPOTLIGHT</span>' : '') + '</div><p class="text-xs font-extrabold text-white truncate mt-0.5">' + safeText(ev.title) + '</p><p class="text-[11px] text-zinc-400 mt-0.5">' + (sold[ev.id] || 0) + ' sold • ' + atGate + ' at gate</p></div><div class="flex flex-col items-end gap-1.5"><span class="font-mono text-sm font-extrabold text-mint">' + formatNGN((revenue[ev.id] || 0)/100) + '</span><button type="button" onclick="togglePartySpotlight(\'' + ev.id + '\')" class="px-2.5 py-1 rounded-lg border text-[10px] font-bold ' + (ev.is_spotlight ? "bg-mint/15 border-mint/40 text-mint" : "bg-obsidian border-line text-zinc-300 hover:border-mint") + '">' + (ev.is_spotlight ? "★ In Spotlight" : "+ Spotlight") + '</button></div></div>';
+      }).join("") || '<div class="col-span-full p-6 rounded-xl bg-card border border-line text-xs text-zinc-400">No events yet. Create your first party below.</div>';
+    } catch (err) {
+      console.error(err); container.innerHTML = '<div class="text-xs text-rose-300">Could not load organizer data: ' + safeText(err.message) + '</div>';
+    }
+  }
+  async function handleVerifyCode(e) {
+    e.preventDefault();
+    if (!state.user) { openAuthModal("login"); return; }
+    const input = document.getElementById("scan-code-input");
+    const code = input.value.trim();
+    const box = document.getElementById("scan-result");
+    box.classList.remove("hidden"); box.className = "p-3.5 rounded-xl border border-line bg-obsidian text-xs text-zinc-200"; box.textContent = "Checking ticket…";
+    const {data,error} = await sb.rpc("check_in_ticket",{p_qr_token:code});
+    if (error) { box.className = "p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-200"; box.textContent = error.message || "Check-in failed."; return; }
+    if (data.status === "not_found") {
+      box.className = "p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-200"; box.textContent = "Ticket not found for your events."; return;
+    }
+    if (data.status === "already_used") {
+      box.className = "p-3.5 rounded-xl border border-gold/40 bg-gold/10 text-xs text-gold"; box.textContent = "This ticket was already checked in."; return;
+    }
+    box.className = "p-3.5 rounded-xl border border-mint/40 bg-mint/10 text-xs text-mint font-semibold";
+    box.textContent = "Admitted • " + data.event_title + " • " + data.ticket_name;
+    input.value = "";
+  }
+  function renderAuthArea() {
+    const area = document.getElementById("auth-area");
+    if (state.user) {
+      const label = state.user.email || "Account";
+      area.innerHTML = '<span class="hidden md:inline text-xs text-zinc-300">' + safeText(label) + '</span><button type="button" onclick="logoutUser()" class="px-2.5 py-1.5 rounded-xl bg-surface border border-line text-xs font-semibold text-zinc-300 hover:text-white">Log out</button>';
+    } else {
+      area.innerHTML = '<button type="button" onclick="openAuthModal(\'login\')" class="px-2.5 py-1.5 rounded-xl bg-surface border border-line text-xs font-semibold text-zinc-200 hover:border-mint">Log in</button><button type="button" onclick="openAuthModal(\'signup\')" class="px-2.5 py-1.5 rounded-xl bg-mint text-obsidian font-extrabold text-xs">Sign up</button>';
+    }
+  }
+  function openAuthModal(mode) {
+    state.authMode = mode || "login";
+    const signup = state.authMode === "signup";
+    document.getElementById("auth-title").textContent = signup ? "Create Account" : "Log In";
+    document.getElementById("auth-name-wrap").classList.toggle("hidden",!signup);
+    document.getElementById("auth-switch-btn").textContent = signup ? "Already have an account? Log in" : "Need an account? Sign up";
+    document.getElementById("auth-modal").classList.remove("hidden");
+  }
+  function closeAuthModal() { document.getElementById("auth-modal").classList.add("hidden"); }
+  function toggleAuthMode() { openAuthModal(state.authMode === "login" ? "signup" : "login"); }
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    const email = document.getElementById("auth-email").value.trim().toLowerCase();
+    const password = document.getElementById("auth-password").value;
+    const name = document.getElementById("auth-name").value.trim();
+    const button = e.target.querySelector('button[type="submit"]');
+    button.disabled = true; button.textContent = "Please wait…";
+    try {
+      if (state.authMode === "signup") {
+        const {data,error} = await sb.auth.signUp({email,password,options:{data:{full_name:name}}});
+        if (error) throw error;
+        if (!data.session) { showToast("Account created. Check your email to confirm, then log in."); closeAuthModal(); return; }
+        state.user = data.user;
+      } else {
+        const {data,error} = await sb.auth.signInWithPassword({email,password});
+        if (error) throw error;
+        state.user = data.user;
+      }
+      renderAuthArea(); closeAuthModal();
+      await ensureOrganizer().catch(err => console.warn("Organizer profile will be created when opening Admin:",err));
+      showToast("Signed in successfully.");
+      if (state.tab === "admin") renderAdmin();
+    } catch (err) { showToast(err.message || "Authentication failed."); }
+    finally { button.disabled = false; button.textContent = "Continue"; }
+  }
+  async function logoutUser() {
+    const {error} = await sb.auth.signOut();
+    if (error) { showToast("Could not log out."); return; }
+    state.user = null; boletoOrganizer = null; renderAuthArea();
+    if (state.tab === "admin" || state.tab === "scan") setTab("explore");
+    showToast("Logged out.");
+  }
+  async function initializeBoleto() {
+    loadLocalPasses();
+    const {data} = await sb.auth.getSession();
+    state.user = data.session ? data.session.user : null;
+    renderAuthArea(); updatePassCounters(); renderCustomTierRows();
+    await loadParties();
+    if (state.user && state.tab === "admin") renderAdmin();
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get("reference") || params.get("trxref");
+    if (reference && /^BOL-[A-F0-9]{24}$/.test(reference)) await verifyReturnedPayment(reference);
+  }
+  sb.auth.onAuthStateChange((_event,session) => {
+    state.user = session ? session.user : null;
+    renderAuthArea();
+    if (!state.user) boletoOrganizer = null;
+    if (state.tab === "admin" && state.user) renderAdmin();
+  });
+  setInterval(updateCountdowns,1000);
+  setInterval(() => {
+    const pool = getSpotlightPool();
+    if (pool.length > 1) { state.spotlightPartyIdx=(state.spotlightPartyIdx+1)%pool.length; state.spotlightSlideIdx=0; }
+    else if (pool.length === 1) state.spotlightSlideIdx=(state.spotlightSlideIdx+1)%Math.max(1,(pool[0].images || []).length);
+    if (state.tab === "explore") renderSpotlight();
+  },3600);
+  initializeBoleto();
+</script>
 </body>
 </html>
