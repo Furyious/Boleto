@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Boleto — Malete &amp; Ilorin Party Passes</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://js.paystack.co/v1/inline.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            obsidian: "#09090B",
+            surface: "#121215",
+            card: "#18181D",
+            line: "#27272A",
+            mint: "#10B981",
+            gold: "#F59E0B",
+          },
+          fontFamily: {
+            sans: ["Inter", "system-ui", "sans-serif"],
+            mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #09090B;
+      color: #FAFAFA;
+      font-family: "Inter", system-ui, sans-serif;
+    }
+    @keyframes kenBurnsSlow {
+      0% { transform: scale(1) translate3d(0, 0, 0); }
+      100% { transform: scale(1.07) translate3d(-1.5%, -1%, 0); }
+    }
+    .ken-burns {
+      animation: kenBurnsSlow 12s ease-in-out infinite alternate;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-obsidian text-zinc-100 pb-20 sm:pb-8 overflow-x-hidden">
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-obsidian/95 backdrop-blur border-b border-line">
+    <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <button type="button" onclick="setTab('explore')" class="flex items-center gap-2 shrink-0">
+        <span class="w-8 h-8 rounded-lg bg-mint text-obsidian font-mono font-extrabold text-xs flex items-center justify-center">B/</span>
+        <span class="font-extrabold tracking-tight text-sm sm:text-base text-white">BOLETO</span>
+      </button>
+
+      <!-- City Filter -->
+      <div class="flex items-center bg-surface border border-line rounded-xl p-0.5 text-xs">
+        <button type="button" id="city-All" onclick="setCity('All')" class="px-2.5 py-1 rounded-lg font-semibold bg-white text-obsidian">All</button>
+        <button type="button" id="city-Malete" onclick="setCity('Malete')" class="px-2.5 py-1 rounded-lg font-medium text-zinc-400 hover:text-white">Malete</button>
+        <button type="button" id="city-Ilorin" onclick="setCity('Ilorin')" class="px-2.5 py-1 rounded-lg font-medium text-zinc-400 hover:text-white">Ilorin</button>
+      </div>
+
+      <!-- Desktop Tabs -->
+      <nav class="hidden sm:flex items-center gap-1 text-xs">
+        <button type="button" id="nav-explore" onclick="setTab('explore')" class="px-3 py-1.5 rounded-lg font-semibold bg-mint/15 text-mint">Explore</button>
+        <button type="button" id="nav-passes" onclick="setTab('passes')" class="px-3 py-1.5 rounded-lg font-medium text-zinc-400 hover:text-white">Passes (<span id="pass-count-desktop">0</span>)</button>
+        <button type="button" id="nav-admin" onclick="setTab('admin')" class="px-3 py-1.5 rounded-lg font-medium text-zinc-400 hover:text-white">Admin</button>
+        <button type="button" id="nav-scan" onclick="setTab('scan')" class="px-3 py-1.5 rounded-lg font-medium text-zinc-400 hover:text-white">Gate</button>
+      </nav>
+
+      <!-- Auth Area -->
+      <div id="auth-area" class="flex items-center gap-1.5 shrink-0"></div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-5xl mx-auto px-4 pt-4 space-y-6">
+    <!-- EXPLORE VIEW -->
+    <section id="view-explore" class="space-y-5">
+      <!-- Spotlight Banner -->
+      <div class="relative rounded-2xl overflow-hidden border border-line bg-surface min-h-[19rem] sm:min-h-[21rem] group">
+        <div id="spotlight-slides" class="absolute inset-0 w-full h-full"></div>
+        <div class="absolute inset-0 bg-gradient-to-t from-obsidian via-obsidian/70 to-obsidian/25"></div>
+
+        <div class="relative z-10 min-h-[19rem] sm:min-h-[21rem] p-4 sm:p-6 flex flex-col justify-between gap-4">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-md bg-mint text-obsidian font-mono text-[10px] font-extrabold uppercase">SPOTLIGHT</span>
+              <span id="spotlight-city" class="px-2.5 py-0.5 rounded-md bg-obsidian/85 border border-line font-mono text-[10px] text-gold font-bold">MALETE</span>
+              <span id="spotlight-vibe" class="px-2.5 py-0.5 rounded-md bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-200">RAVE</span>
+              <span id="spotlight-countdown" class="px-2.5 py-0.5 rounded-md bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-200">⏳ --:--:--</span>
+              <span id="spotlight-counter" class="hidden px-2 py-0.5 rounded-md bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-300"></span>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="spotlight-prev" onclick="cycleSpotlight(-1)" class="hidden w-7 h-7 rounded-full bg-obsidian/85 border border-line text-xs text-zinc-200 hover:border-mint items-center justify-center">‹</button>
+              <div id="spotlight-dots" class="flex items-center gap-1.5 bg-obsidian/80 px-2.5 py-1.5 rounded-full border border-line"></div>
+              <button type="button" id="spotlight-next" onclick="cycleSpotlight(1)" class="hidden w-7 h-7 rounded-full bg-obsidian/85 border border-line text-xs text-zinc-200 hover:border-mint items-center justify-center">›</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div class="space-y-2 max-w-2xl">
+              <div>
+                <h1 id="spotlight-title" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">Loading party...</h1>
+                <p id="spotlight-sub" class="text-xs sm:text-sm text-zinc-300 mt-0.5"></p>
+                <p id="spotlight-lineup" class="text-xs text-mint font-medium mt-1"></p>
+              </div>
+              <div id="spotlight-tiers" class="flex flex-wrap items-center gap-1.5"></div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" id="spotlight-detail-btn" class="px-3.5 py-2.5 rounded-xl bg-surface/95 border border-line text-xs font-bold text-white hover:border-mint">
+                Full Party Details
+              </button>
+              <button type="button" id="spotlight-btn" class="px-4 py-2.5 rounded-xl bg-mint text-obsidian font-extrabold text-xs sm:text-sm hover:opacity-95">
+                Get Pass
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search & Vibe Filter -->
+      <div class="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
+          <button type="button" data-vibe="All" onclick="setVibe('All')" class="vibe-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-mint text-obsidian shrink-0">All Vibes</button>
+          <button type="button" data-vibe="Rave" onclick="setVibe('Rave')" class="vibe-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-surface border border-line text-zinc-300 hover:text-white shrink-0">Rave</button>
+          <button type="button" data-vibe="Lounge" onclick="setVibe('Lounge')" class="vibe-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-surface border border-line text-zinc-300 hover:text-white shrink-0">Lounge</button>
+          <button type="button" data-vibe="Campus" onclick="setVibe('Campus')" class="vibe-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-surface border border-line text-zinc-300 hover:text-white shrink-0">Campus</button>
+          <button type="button" data-vibe="Pool" onclick="setVibe('Pool')" class="vibe-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-surface border border-line text-zinc-300 hover:text-white shrink-0">Pool</button>
+        </div>
+
+        <input id="search-input" type="search" oninput="renderParties()" placeholder="Search party, venue, DJ..." class="w-full sm:w-64 px-3.5 py-2 rounded-xl bg-surface border border-line text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-mint" />
+      </div>
+
+      <!-- Parties Grid -->
+      <div id="parties-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- PASSES VIEW -->
+    <section id="view-passes" class="hidden space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-extrabold text-white">My Passes</h2>
+          <p class="text-xs text-zinc-400">Show your QR pass at the Malete or Ilorin entrance.</p>
+        </div>
+        <button type="button" onclick="setTab('explore')" class="px-3 py-1.5 rounded-xl bg-surface border border-line text-xs font-semibold text-zinc-200 hover:border-mint">+ Buy Pass</button>
+      </div>
+      <div id="passes-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- ADMIN VIEW -->
+    <section id="view-admin" class="hidden space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-white">Admin &amp; Party Studio</h2>
+          <p class="text-xs text-zinc-400">Separate per-party revenue, local photo uploads, custom ticket tiers, and spotlight rotation.</p>
+        </div>
+        <div class="text-xs font-mono text-mint bg-mint/10 border border-mint/30 px-3 py-1.5 rounded-xl">
+          Total Revenue: <span id="admin-total-rev" class="font-extrabold">₦0</span>
+        </div>
+      </div>
+
+      <!-- Per-Party Revenue & Spotlight Controls -->
+      <div class="space-y-2.5">
+        <h3 class="font-bold text-sm text-white">Per-Party Revenue &amp; Spotlight</h3>
+        <div id="admin-party-revenue" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Create New Party Form -->
+      <form id="create-party-form" onsubmit="handleCreateParty(event)" class="p-4 sm:p-5 rounded-2xl bg-surface border border-line space-y-4">
+        <h3 class="font-bold text-sm text-white">Create New Party</h3>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Party Title</label>
+            <input id="np-title" required placeholder="e.g. KWASU Fresher Neon Jam" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">City</label>
+            <select id="np-city" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white">
+              <option value="Malete">Malete</option>
+              <option value="Ilorin">Ilorin</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Vibe</label>
+            <select id="np-vibe" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white">
+              <option value="Rave">Rave</option>
+              <option value="Lounge">Lounge</option>
+              <option value="Campus">Campus</option>
+              <option value="Pool">Pool</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Venue</label>
+            <input id="np-venue" required placeholder="e.g. Safari Arena, Malete" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Date &amp; Time</label>
+            <input id="np-date" required placeholder="e.g. Sat, Dec 26 • 10:00 PM" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">DJ / Lineup</label>
+            <input id="np-dj" placeholder="e.g. DJ Kaywise &amp; Guests" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          </div>
+        </div>
+
+        <!-- Custom Ticket Tiers Builder -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-semibold text-zinc-300">Custom Ticket Tiers &amp; Prices (₦)</label>
+            <button type="button" onclick="addDraftTier()" class="px-2.5 py-1 rounded-lg bg-obsidian border border-line text-[11px] font-semibold text-mint hover:border-mint">
+              + Add Custom Tier
+            </button>
+          </div>
+          <div id="np-tiers-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Local Photo Upload Only -->
+        <div class="space-y-2">
+          <label class="block text-[11px] font-semibold text-zinc-300">Party Photos (Local Device Upload Only)</label>
+          <label class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-obsidian border border-dashed border-line hover:border-mint cursor-pointer text-xs text-zinc-300">
+            <span id="np-file-label" class="truncate">Choose photos from your device (multiple allowed)</span>
+            <span class="px-2.5 py-1 rounded-lg bg-surface border border-line text-[11px] font-semibold text-mint shrink-0">Browse</span>
+            <input id="np-files" type="file" accept="image/*" multiple onchange="handleLocalPartyPhotos(event)" class="hidden" />
+          </label>
+          <div id="np-preview" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <label class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-obsidian border border-line text-xs text-zinc-200 cursor-pointer hover:border-mint">
+          <input id="np-spotlight" type="checkbox" class="rounded accent-emerald-500 w-4 h-4" />
+          <span>Feature this party in <strong class="text-mint">Spotlight</strong> (rotates automatically if multiple parties are featured)</span>
+        </label>
+
+        <button type="submit" class="px-4 py-2.5 rounded-xl bg-mint text-obsidian font-extrabold text-xs">
+          Publish Party
+        </button>
+      </form>
+    </section>
+
+    <!-- GATE VERIFICATION VIEW -->
+    <section id="view-scan" class="hidden space-y-4">
+      <div class="p-4 sm:p-5 rounded-2xl bg-surface border border-line space-y-4 max-w-xl">
+        <div>
+          <h2 class="text-lg font-extrabold text-white">Gate Pass Verification</h2>
+          <p class="text-xs text-zinc-400">Enter or paste a pass code (e.g. <span class="font-mono text-mint">BLT-1042</span>) to check in attendees.</p>
+        </div>
+        <form onsubmit="handleVerifyCode(event)" class="flex gap-2">
+          <input id="scan-code-input" required placeholder="BLT-XXXX" class="flex-1 px-3.5 py-2.5 rounded-xl bg-obsidian border border-line font-mono text-sm uppercase text-white focus:outline-none focus:border-mint" />
+          <button type="submit" class="px-4 py-2.5 rounded-xl bg-mint text-obsidian font-extrabold text-xs">Verify</button>
+        </form>
+        <div id="scan-result" class="hidden p-3.5 rounded-xl border text-xs"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation (Mobile) -->
+  <nav class="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur border-t border-line grid grid-cols-4 text-[11px]">
+    <button type="button" id="bnav-explore" onclick="setTab('explore')" class="py-2.5 flex flex-col items-center gap-0.5 font-semibold text-mint">
+      <span>Explore</span>
+    </button>
+    <button type="button" id="bnav-passes" onclick="setTab('passes')" class="py-2.5 flex flex-col items-center gap-0.5 text-zinc-400">
+      <span>Passes (<span id="pass-count-mobile">0</span>)</span>
+    </button>
+    <button type="button" id="bnav-admin" onclick="setTab('admin')" class="py-2.5 flex flex-col items-center gap-0.5 text-zinc-400">
+      <span>Admin</span>
+    </button>
+    <button type="button" id="bnav-scan" onclick="setTab('scan')" class="py-2.5 flex flex-col items-center gap-0.5 text-zinc-400">
+      <span>Gate</span>
+    </button>
+  </nav>
+
+  <!-- Full Party Detail Modal -->
+  <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
+    <div class="w-full max-w-lg rounded-2xl bg-surface border border-line overflow-hidden my-auto">
+      <div class="relative h-56 bg-obsidian">
+        <img id="detail-img" src="" alt="" onerror="this.style.display='none'" class="w-full h-full object-cover" />
+        <button type="button" onclick="closeDetailModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-obsidian/85 border border-line text-white text-xs font-bold flex items-center justify-center">✕</button>
+        <div id="detail-countdown" class="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-obsidian/85 border border-line font-mono text-[11px] text-gold font-bold"></div>
+        <div class="absolute bottom-3 right-3 flex items-center gap-1.5">
+          <button type="button" onclick="stepDetailPhoto(-1)" class="w-7 h-7 rounded-full bg-obsidian/85 border border-line text-xs text-white">‹</button>
+          <span id="detail-photo-count" class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-200">1/1</span>
+          <button type="button" onclick="stepDetailPhoto(1)" class="w-7 h-7 rounded-full bg-obsidian/85 border border-line text-xs text-white">›</button>
+        </div>
+      </div>
+      <div class="p-4 sm:p-5 space-y-4">
+        <div>
+          <p id="detail-meta" class="text-[11px] font-mono text-mint uppercase"></p>
+          <h3 id="detail-title" class="text-xl font-extrabold text-white mt-0.5"></h3>
+          <p id="detail-venue-dj" class="text-xs text-zinc-400 mt-1"></p>
+        </div>
+        <div id="detail-tiers" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        <button type="button" id="detail-checkout-btn" class="w-full py-3 rounded-xl bg-mint text-obsidian font-extrabold text-sm">
+          Proceed to Checkout
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Checkout Modal -->
+  <div id="checkout-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
+    <div class="w-full max-w-md rounded-2xl bg-surface border border-line p-5 space-y-4 my-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-[10px] font-mono text-mint uppercase">Paystack Checkout</p>
+          <h3 id="co-party-title" class="font-extrabold text-base text-white"></h3>
+        </div>
+        <button type="button" onclick="closeCheckout()" class="w-8 h-8 rounded-lg bg-obsidian border border-line text-zinc-300 text-xs">✕</button>
+      </div>
+
+      <div class="space-y-2">
+        <label class="block text-[11px] text-zinc-400">Select Ticket Tier</label>
+        <div id="co-tiers" class="grid grid-cols-1 gap-2"></div>
+      </div>
+
+      <form id="co-form" onsubmit="handleCheckoutSubmit(event)" class="space-y-3">
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Full Name</label>
+          <input id="co-name" required placeholder="Tunde Adeyemi" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Email Address</label>
+          <input id="co-email" type="email" required placeholder="tunde@example.com" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Quantity</label>
+          <input id="co-qty" type="number" min="1" max="10" value="1" oninput="updateCheckoutTotal()" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+        </div>
+
+        <div class="p-3 rounded-xl bg-obsidian border border-line flex items-center justify-between">
+          <span class="text-xs text-zinc-400">Total</span>
+          <span id="co-total" class="font-mono text-base font-extrabold text-mint">₦0</span>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-mint text-obsidian font-extrabold text-sm">
+          Pay with Paystack
+        </button>
+        <button type="button" onclick="simulateInstantPass()" class="w-full py-2 rounded-xl bg-obsidian border border-line text-xs font-semibold text-zinc-300 hover:border-mint">
+          Simulate Instant Pass (Local Test)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="w-full max-w-sm rounded-2xl bg-surface border border-line p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="auth-title" class="font-extrabold text-base text-white">Log In</h3>
+        <button type="button" onclick="closeAuthModal()" class="w-8 h-8 rounded-lg bg-obsidian border border-line text-zinc-300 text-xs">✕</button>
+      </div>
+      <form onsubmit="handleAuthSubmit(event)" class="space-y-3">
+        <div id="auth-name-wrap" class="hidden">
+          <label class="block text-[11px] text-zinc-400 mb-1">Full Name</label>
+          <input id="auth-name" placeholder="Your name" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Email</label>
+          <input id="auth-email" type="email" required placeholder="you@example.com" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Password</label>
+          <input id="auth-password" type="password" required placeholder="••••••••" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-mint text-obsidian font-extrabold text-xs">Continue</button>
+      </form>
+      <div class="text-center text-xs text-zinc-400">
+        <button type="button" id="auth-switch-btn" onclick="toggleAuthMode()" class="text-mint font-semibold hover:underline">
+          Need an account? Sign up
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-20 sm:bottom-6 right-4 z-50 px-4 py-2.5 rounded-xl bg-card border border-mint/40 text-xs font-semibold text-white shadow-lg"></div>
+
+  <script>
+    const PAYSTACK_PUBLIC_KEY = "pk_live_6173c09995db75da9728e4fe0052fe06006e918c";
+    const STORAGE_KEY = "boleto_v3_state";
+
+    const GALLERY_SETS = {
+      rave: [
+        "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1000&q=80",
+        "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=1000&q=80",
+      ],
+      lounge: [
+        "https://images.unsplash.com/photo-1566737236500-c8ac43014a67?auto=format&fit=crop&w=1000&q=80",
+        "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=1000&q=80",
+      ],
+      campus: [
+        "https://images.unsplash.com/photo-1506157786151-b8491531f063?auto=format&fit=crop&w=1000&q=80",
+        "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1000&q=80",
+      ],
+      pool: [
+        "https://images.unsplash.com/photo-1533174072543-7a28ac274d0c?auto=format&fit=crop&w=1000&q=80",
+        "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1000&q=80",
+      ],
+    };
+
+    const now = Date.now();
+    const INITIAL_PARTIES = [
+      {
+        id: "p1",
+        title: "MALETE AFTER DARK: Neon Rave",
+        city: "Malete",
+        vibe: "Rave",
+        venue: "Safari Arena, Malete",
+        date: "Fri, Dec 18 • 10:00 PM",
+        eventTimestamp: now + 2 * 86400000 + 4 * 3600000,
+        dj: "DJ Kaywise & Malete All-Stars",
+        spotlight: true,
+        images: GALLERY_SETS.rave,
+        tiers: [
+          { name: "Regular", price: 3500 },
+          { name: "VIP Pass", price: 12000 },
+        ],
+      },
+      {
+        id: "p2",
+        title: "ILORIN GRA ROOFTOP SUNDOWNER",
+        city: "Ilorin",
+        vibe: "Lounge",
+        venue: "Soundview Lounge, GRA, Ilorin",
+        date: "Sat, Dec 19 • 6:00 PM",
+        eventTimestamp: now + 3 * 86400000 + 2 * 3600000,
+        dj: "DJ Spinall & Kwara Selectors",
+        spotlight: false,
+        images: GALLERY_SETS.lounge,
+        tiers: [
+          { name: "Regular", price: 5000 },
+          { name: "VIP Table", price: 35000 },
+        ],
+      },
+      {
+        id: "p3",
+        title: "KWASU CAMPUS BLOCK PARTY",
+        city: "Malete",
+        vibe: "Campus",
+        venue: "Malete Hub Grounds",
+        date: "Thu, Dec 24 • 8:00 PM",
+        eventTimestamp: now + 5 * 86400000 + 6 * 3600000,
+        dj: "Malete Selectors & Live MC",
+        spotlight: false,
+        images: GALLERY_SETS.campus,
+        tiers: [
+          { name: "Regular", price: 2500 },
+          { name: "Backstage", price: 8000 },
+        ],
+      },
+    ];
+
+    const state = {
+      tab: "explore",
+      city: "All",
+      vibe: "All",
+      parties: [],
+      passes: [],
+      user: null,
+      authMode: "login",
+      checkoutPartyId: null,
+      checkoutTierIndex: 0,
+      detailPartyId: null,
+      detailPhotoIdx: 0,
+      spotlightPartyIdx: 0,
+      spotlightSlideIdx: 0,
+      cardSlideIndices: {},
+    };
+
+    let draftTiers = [
+      { name: "Regular", price: 3500 },
+      { name: "VIP", price: 12000 },
+    ];
+    let pendingPartyImages = [];
+
+    function formatNGN(amount) {
+      return "₦" + Number(amount || 0).toLocaleString("en-NG");
+    }
+
+    function getPartyTimestamp(party) {
+      return party.eventTimestamp || (Date.now() + 86400000);
+    }
+
+    function formatCountdown(targetTs) {
+      const diff = Math.max(0, targetTs - Date.now());
+      const days = Math.floor(diff / 86400000);
+      const hours = Math.floor((diff % 86400000) / 3600000);
+      const mins = Math.floor((diff % 3600000) / 60000);
+      const secs = Math.floor((diff % 60000) / 1000);
+      const pad = (n) => String(n).padStart(2, "0");
+      return days > 0 ? `${days}d ${pad(hours)}h ${pad(mins)}m ${pad(secs)}s` : `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          parties: state.parties,
+          passes: state.passes,
+          user: state.user,
+        }));
+      } catch (e) {
+        // Ignore storage quota issues on large local images
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.parties = Array.isArray(parsed.parties) && parsed.parties.length ? parsed.parties : [...INITIAL_PARTIES];
+          state.passes = Array.isArray(parsed.passes) ? parsed.passes : [];
+          state.user = parsed.user || null;
+          return;
+        }
+      } catch (e) {
+        // Fallback below
+      }
+      state.parties = [...INITIAL_PARTIES];
+      state.passes = [];
+      state.user = null;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+    }
+
+    function setTab(tab) {
+      state.tab = tab;
+      ["explore", "passes", "admin", "scan"].forEach((t) => {
+        const view = document.getElementById(`view-${t}`);
+        if (view) view.classList.toggle("hidden", t !== tab);
+
+        const nav = document.getElementById(`nav-${t}`);
+        if (nav) {
+          nav.className = t === tab
+            ? "px-3 py-1.5 rounded-lg font-semibold bg-mint/15 text-mint"
+            : "px-3 py-1.5 rounded-lg font-medium text-zinc-400 hover:text-white";
+        }
+
+        const bnav = document.getElementById(`bnav-${t}`);
+        if (bnav) {
+          bnav.className = t === tab
+            ? "py-2.5 flex flex-col items-center gap-0.5 font-semibold text-mint"
+            : "py-2.5 flex flex-col items-center gap-0.5 text-zinc-400";
+        }
+      });
+
+      if (tab === "explore") {
+        renderSpotlight();
+        renderParties();
+      } else if (tab === "passes") {
+        renderPasses();
+      } else if (tab === "admin") {
+        renderAdmin();
+      }
+    }
+
+    function setCity(city) {
+      state.city = city;
+      ["All", "Malete", "Ilorin"].forEach((c) => {
+        const btn = document.getElementById(`city-${c}`);
+        if (!btn) return;
+        btn.className = c === city
+          ? "px-2.5 py-1 rounded-lg font-semibold bg-white text-obsidian"
+          : "px-2.5 py-1 rounded-lg font-medium text-zinc-400 hover:text-white";
+      });
+      state.spotlightPartyIdx = 0;
+      state.spotlightSlideIdx = 0;
+      renderSpotlight();
+      renderParties();
+    }
+
+    function setVibe(vibe) {
+      state.vibe = vibe;
+      document.querySelectorAll(".vibe-btn").forEach((btn) => {
+        const active = btn.dataset.vibe === vibe;
+        btn.className = active
+          ? "vibe-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-mint text-obsidian shrink-0"
+          : "vibe-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-surface border border-line text-zinc-300 hover:text-white shrink-0";
+      });
+      renderParties();
+    }
+
+    function getSpotlightPool() {
+      const featured = state.parties.filter((p) => Boolean(p.spotlight));
+      const base = featured.length ? featured : state.parties;
+      if (state.city === "All") return base;
+      const matches = base.filter((p) => p.city === state.city);
+      return matches.length ? matches : base;
+    }
+
+    function cycleSpotlight(step = 1) {
+      const pool = getSpotlightPool();
+      if (!pool.length) return;
+      state.spotlightPartyIdx = (state.spotlightPartyIdx + step + pool.length) % pool.length;
+      state.spotlightSlideIdx = 0;
+      renderSpotlight();
+    }
+
+    function togglePartySpotlight(partyId) {
+      const party = state.parties.find((p) => p.id === partyId);
+      if (!party) return;
+      party.spotlight = !party.spotlight;
+      state.spotlightPartyIdx = 0;
+      state.spotlightSlideIdx = 0;
+      saveState();
+      renderSpotlight();
+      if (state.tab === "admin") renderAdmin();
+      showToast(party.spotlight ? `Added "${party.title}" to Spotlight.` : `Removed "${party.title}" from Spotlight.`);
+    }
+
+    function updateCountdowns() {
+      const pool = getSpotlightPool();
+      const item = pool[state.spotlightPartyIdx % pool.length];
+      const spotCd = document.getElementById("spotlight-countdown");
+      if (spotCd && item) {
+        spotCd.textContent = "⏳ " + formatCountdown(getPartyTimestamp(item));
+      }
+
+      const detailCd = document.getElementById("detail-countdown");
+      if (detailCd && state.detailPartyId) {
+        const dParty = state.parties.find((p) => p.id === state.detailPartyId);
+        if (dParty) detailCd.textContent = "⏳ " + formatCountdown(getPartyTimestamp(dParty));
+      }
+    }
+
+    function renderSpotlight() {
+      const pool = getSpotlightPool();
+      const item = pool[state.spotlightPartyIdx % pool.length];
+      if (!item) return;
+
+      const imgs = item.images && item.images.length ? item.images : GALLERY_SETS.rave;
+      const slideIdx = state.spotlightSlideIdx % imgs.length;
+
+      document.getElementById("spotlight-slides").innerHTML = `
+        <img src="${imgs[slideIdx]}" alt="${item.title}" onerror="this.style.display='none'" class="w-full h-full object-cover ken-burns" />
+      `;
+      document.getElementById("spotlight-city").textContent = `${item.city.toUpperCase()} • ${item.date}`;
+      document.getElementById("spotlight-vibe").textContent = (item.vibe || "PARTY").toUpperCase();
+      document.getElementById("spotlight-title").textContent = item.title;
+
+      const tiers = Array.isArray(item.tiers) && item.tiers.length ? item.tiers : [{ name: "Regular", price: 0 }];
+      const minPrice = Math.min(...tiers.map((t) => Number(t.price) || 0));
+
+      document.getElementById("spotlight-sub").textContent = `${item.venue} • From ${formatNGN(minPrice)}`;
+      document.getElementById("spotlight-lineup").textContent = `🎧 ${item.dj || "Featured Lineup"} • ${item.date}`;
+      document.getElementById("spotlight-tiers").innerHTML = tiers.map((t, i) => `
+        <button type="button" onclick="openCheckout('${item.id}', ${i})" class="px-2.5 py-1 rounded-lg bg-obsidian/85 border border-line hover:border-mint text-[11px] flex items-center gap-1.5">
+          <span class="text-zinc-200 font-semibold">${t.name}</span>
+          <span class="font-mono text-mint font-extrabold">${formatNGN(t.price)}</span>
+        </button>
+      `).join("");
+
+      document.getElementById("spotlight-btn").onclick = () => openCheckout(item.id, 0);
+      document.getElementById("spotlight-detail-btn").onclick = () => openDetailModal(item.id);
+      updateCountdowns();
+
+      const counterEl = document.getElementById("spotlight-counter");
+      const prevBtn = document.getElementById("spotlight-prev");
+      const nextBtn = document.getElementById("spotlight-next");
+      if (pool.length > 1) {
+        counterEl.textContent = `${(state.spotlightPartyIdx % pool.length) + 1}/${pool.length}`;
+        counterEl.classList.remove("hidden");
+        prevBtn.classList.remove("hidden");
+        prevBtn.classList.add("flex");
+        nextBtn.classList.remove("hidden");
+        nextBtn.classList.add("flex");
+      } else {
+        counterEl.classList.add("hidden");
+        prevBtn.classList.add("hidden");
+        prevBtn.classList.remove("flex");
+        nextBtn.classList.add("hidden");
+        nextBtn.classList.remove("flex");
+      }
+
+      document.getElementById("spotlight-dots").innerHTML = pool.map((p, i) => {
+        const active = i === (state.spotlightPartyIdx % pool.length);
+        return `<button type="button" title="${p.title}" onclick="state.spotlightPartyIdx=${i};state.spotlightSlideIdx=0;renderSpotlight();" class="h-2 rounded-full transition-all ${active ? "w-5 bg-mint" : "w-2 bg-zinc-600"}"></button>`;
+      }).join("");
+    }
+
+    function renderParties() {
+      const q = (document.getElementById("search-input")?.value || "").trim().toLowerCase();
+      const filtered = state.parties.filter((p) => {
+        const cityOk = state.city === "All" || p.city === state.city;
+        const vibeOk = state.vibe === "All" || p.vibe === state.vibe;
+        const qOk = !q || [p.title, p.venue, p.dj, p.city].some((x) => String(x || "").toLowerCase().includes(q));
+        return cityOk && vibeOk && qOk;
+      });
+
+      const grid = document.getElementById("parties-grid");
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="col-span-full p-8 text-center rounded-2xl bg-surface border border-line text-xs text-zinc-400">No parties match your filter.</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map((p) => {
+        const imgs = p.images && p.images.length ? p.images : GALLERY_SETS.rave;
+        const idx = (state.cardSlideIndices[p.id] || 0) % imgs.length;
+        const minPrice = p.tiers && p.tiers.length ? Math.min(...p.tiers.map((t) => Number(t.price) || 0)) : 0;
+
+        return `
+          <div class="rounded-2xl bg-surface border border-line overflow-hidden flex flex-col">
+            <div class="relative h-44 bg-obsidian cursor-pointer" onclick="openDetailModal('${p.id}')">
+              <img src="${imgs[idx]}" alt="${p.title}" onerror="this.style.display='none'" class="w-full h-full object-cover transition-all duration-500" />
+              <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] font-bold text-gold">${p.city}</span>
+                <span class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-200">${p.vibe}</span>
+              </div>
+              ${imgs.length > 1 ? `
+                <div class="absolute bottom-2 right-2 flex items-center gap-1 bg-obsidian/75 px-2 py-1 rounded-full">
+                  ${imgs.map((_, i) => `<span class="w-1.5 h-1.5 rounded-full ${i === idx ? "bg-mint" : "bg-zinc-600"}"></span>`).join("")}
+                </div>
+              ` : ""}
+            </div>
+            <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+              <div>
+                <p class="text-[11px] text-zinc-400">${p.date} • ${p.venue}</p>
+                <h3 class="font-extrabold text-sm text-white mt-0.5 cursor-pointer hover:text-mint" onclick="openDetailModal('${p.id}')">${p.title}</h3>
+                <p class="text-xs text-zinc-400 mt-1">${p.dj || "Featured Lineup"}</p>
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-line">
+                <div>
+                  <span class="text-[10px] text-zinc-400 block">From</span>
+                  <span class="font-mono text-sm font-extrabold text-mint">${formatNGN(minPrice)}</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="openDetailModal('${p.id}')" class="px-2.5 py-2 rounded-xl bg-obsidian border border-line text-xs font-semibold text-zinc-200 hover:border-mint">View</button>
+                  <button type="button" onclick="openCheckout('${p.id}')" class="px-3.5 py-2 rounded-xl bg-mint text-obsidian font-extrabold text-xs">Buy</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function openDetailModal(partyId) {
+      const party = state.parties.find((p) => p.id === partyId);
+      if (!party) return;
+      state.detailPartyId = party.id;
+      state.detailPhotoIdx = 0;
+      renderDetailModal();
+      document.getElementById("detail-modal").classList.remove("hidden");
+    }
+
+    function closeDetailModal() {
+      state.detailPartyId = null;
+      document.getElementById("detail-modal").classList.add("hidden");
+    }
+
+    function stepDetailPhoto(step) {
+      const party = state.parties.find((p) => p.id === state.detailPartyId);
+      if (!party || !party.images || !party.images.length) return;
+      state.detailPhotoIdx = (state.detailPhotoIdx + step + party.images.length) % party.images.length;
+      renderDetailModal();
+    }
+
+    function renderDetailModal() {
+      const party = state.parties.find((p) => p.id === state.detailPartyId);
+      if (!party) return;
+      const imgs = party.images && party.images.length ? party.images : GALLERY_SETS.rave;
+      const idx = state.detailPhotoIdx % imgs.length;
+
+      document.getElementById("detail-img").src = imgs[idx];
+      document.getElementById("detail-photo-count").textContent = `${idx + 1}/${imgs.length}`;
+      document.getElementById("detail-countdown").textContent = "⏳ " + formatCountdown(getPartyTimestamp(party));
+      document.getElementById("detail-meta").textContent = `${party.city} • ${party.vibe} • ${party.date}`;
+      document.getElementById("detail-title").textContent = party.title;
+      document.getElementById("detail-venue-dj").textContent = `${party.venue} — ${party.dj || "Featured Lineup"}`;
+      document.getElementById("detail-tiers").innerHTML = (party.tiers || []).map((t) => `
+        <div class="p-3 rounded-xl bg-obsidian border border-line flex items-center justify-between">
+          <span class="text-xs font-semibold text-zinc-200">${t.name}</span>
+          <span class="font-mono text-xs font-extrabold text-mint">${formatNGN(t.price)}</span>
+        </div>
+      `).join("");
+      document.getElementById("detail-checkout-btn").onclick = () => {
+        const id = party.id;
+        closeDetailModal();
+        openCheckout(id);
+      };
+    }
+    function openCheckout(partyId, tierIdx = 0) {
+      const party = state.parties.find((p) => p.id === partyId);
+      if (!party) return;
+      state.checkoutPartyId = party.id;
+      const maxIdx = Math.max(0, (party.tiers && party.tiers.length ? party.tiers.length : 1) - 1);
+      state.checkoutTierIndex = Math.min(Math.max(0, Number(tierIdx) || 0), maxIdx);
+
+      document.getElementById("co-party-title").textContent = party.title;
+      document.getElementById("co-qty").value = 1;
+      if (state.user) {
+        document.getElementById("co-name").value = state.user.name || "";
+        document.getElementById("co-email").value = state.user.email || "";
+      }
+
+      renderCheckoutTiers();
+      updateCheckoutTotal();
+      document.getElementById("checkout-modal").classList.remove("hidden");
+    }
+
+    function closeCheckout() {
+      state.checkoutPartyId = null;
+      document.getElementById("checkout-modal").classList.add("hidden");
+    }
+
+    function renderCheckoutTiers() {
+      const party = state.parties.find((p) => p.id === state.checkoutPartyId);
+      if (!party) return;
+      document.getElementById("co-tiers").innerHTML = (party.tiers || []).map((t, idx) => {
+        const active = idx === state.checkoutTierIndex;
+        return `
+          <button type="button" onclick="state.checkoutTierIndex=${idx};renderCheckoutTiers();updateCheckoutTotal();" class="p-3 rounded-xl border text-left flex items-center justify-between ${
+            active ? "bg-mint/10 border-mint text-white" : "bg-obsidian border-line text-zinc-300"
+          }">
+            <span class="text-xs font-bold">${t.name}</span>
+            <span class="font-mono text-xs font-extrabold text-mint">${formatNGN(t.price)}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function updateCheckoutTotal() {
+      const party = state.parties.find((p) => p.id === state.checkoutPartyId);
+      if (!party) return;
+      const tier = (party.tiers && party.tiers[state.checkoutTierIndex]) || { price: 0 };
+      const qty = Math.max(1, parseInt(document.getElementById("co-qty").value, 10) || 1);
+      document.getElementById("co-total").textContent = formatNGN(Number(tier.price) * qty);
+    }
+
+    function issuePasses(buyerName, buyerEmail, qty, refCode) {
+      const party = state.parties.find((p) => p.id === state.checkoutPartyId);
+      if (!party) return;
+      const tier = (party.tiers && party.tiers[state.checkoutTierIndex]) || { name: "Regular", price: 0 };
+      const unitPrice = Number(tier.price) || 0;
+
+      for (let i = 0; i < qty; i++) {
+        const code = "BLT-" + Math.floor(1000 + Math.random() * 9000);
+        state.passes.unshift({
+          id: "pass_" + Date.now() + "_" + i,
+          code,
+          partyId: party.id,
+          partyTitle: party.title,
+          city: party.city,
+          venue: party.venue,
+          date: party.date,
+          tierName: tier.name,
+          amount: unitPrice,
+          buyerName,
+          buyerEmail,
+          ref: refCode || "DIRECT",
+          checkedIn: false,
+          createdAt: Date.now(),
+        });
+      }
+
+      saveState();
+      updatePassCounters();
+      closeCheckout();
+      setTab("passes");
+      showToast(`Issued ${qty} pass${qty > 1 ? "es" : ""} for ${party.title}!`);
+    }
+
+    function handleCheckoutSubmit(e) {
+      e.preventDefault();
+      const party = state.parties.find((p) => p.id === state.checkoutPartyId);
+      if (!party) return;
+      const tier = (party.tiers && party.tiers[state.checkoutTierIndex]) || { name: "Regular", price: 0 };
+      const qty = Math.max(1, parseInt(document.getElementById("co-qty").value, 10) || 1);
+      const totalNgn = Number(tier.price) * qty;
+      const name = document.getElementById("co-name").value.trim();
+      const email = document.getElementById("co-email").value.trim();
+
+      if (typeof PaystackPop === "undefined" || !PAYSTACK_PUBLIC_KEY.startsWith("pk_")) {
+        issuePasses(name, email, qty, "SIMULATED");
+        return;
+      }
+
+      const handler = PaystackPop.setup({
+        key: PAYSTACK_PUBLIC_KEY,
+        email,
+        amount: Math.max(100, totalNgn * 100),
+        currency: "NGN",
+        ref: "BLT_" + Date.now(),
+        metadata: {
+          custom_fields: [
+            { display_name: "Buyer Name", variable_name: "buyer_name", value: name },
+            { display_name: "Party", variable_name: "party_title", value: party.title },
+            { display_name: "Tier", variable_name: "tier_name", value: tier.name },
+          ],
+        },
+        callback: function (response) {
+          issuePasses(name, email, qty, response.reference);
+        },
+        onClose: function () {
+          showToast("Payment window closed.");
+        },
+      });
+      handler.openIframe();
+    }
+
+    function simulateInstantPass() {
+      const name = (document.getElementById("co-name").value || "Partygoer").trim();
+      const email = (document.getElementById("co-email").value || "guest@boleto.ng").trim();
+      const qty = Math.max(1, parseInt(document.getElementById("co-qty").value, 10) || 1);
+      issuePasses(name, email, qty, "TEST_PASS");
+    }
+
+    function updatePassCounters() {
+      const count = state.passes.length;
+      const d = document.getElementById("pass-count-desktop");
+      const m = document.getElementById("pass-count-mobile");
+      if (d) d.textContent = count;
+      if (m) m.textContent = count;
+    }
+
+    function renderPasses() {
+      updatePassCounters();
+      const list = document.getElementById("passes-list");
+      if (!state.passes.length) {
+        list.innerHTML = `<div class="col-span-full p-8 text-center rounded-2xl bg-surface border border-line text-xs text-zinc-400">No passes yet. Grab a pass from Explore.</div>`;
+        return;
+      }
+
+      list.innerHTML = state.passes.map((pass) => `
+        <div class="p-4 rounded-2xl bg-surface border border-line flex items-center justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-xs font-extrabold text-mint">${pass.code}</span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${pass.checkedIn ? "bg-emerald-500/20 text-emerald-300" : "bg-gold/15 text-gold"}">
+                ${pass.checkedIn ? "CHECKED IN" : "VALID"}
+              </span>
+            </div>
+            <h3 class="font-extrabold text-sm text-white truncate">${pass.partyTitle}</h3>
+            <p class="text-xs text-zinc-400">${pass.tierName} • ${formatNGN(pass.amount)} • ${pass.buyerName}</p>
+            <p class="text-[11px] text-zinc-500">${pass.city} • ${pass.date}</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-white text-obsidian font-mono text-[10px] font-extrabold text-center shrink-0">
+            QR<br/>${pass.code}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    // Admin Custom Ticket Tiers & Local Image Upload
+    function renderCustomTierRows() {
+      const wrap = document.getElementById("np-tiers-list");
+      if (!wrap) return;
+      wrap.innerHTML = draftTiers.map((t, idx) => `
+        <div class="flex items-center gap-2">
+          <input type="text" value="${t.name}" oninput="draftTiers[${idx}].name=this.value" placeholder="Tier name (e.g. Regular, VIP, Table)" class="flex-1 px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          <input type="number" min="0" step="100" value="${t.price}" oninput="draftTiers[${idx}].price=Number(this.value)" placeholder="Price ₦" class="w-28 px-3 py-2 rounded-xl bg-obsidian border border-line font-mono text-xs text-white" />
+          ${draftTiers.length > 1 ? `<button type="button" onclick="removeDraftTier(${idx})" class="px-2.5 py-2 rounded-xl bg-obsidian border border-line text-xs text-rose-400">✕</button>` : ""}
+        </div>
+      `).join("");
+    }
+
+    function addDraftTier() {
+      draftTiers.push({ name: "Custom Tier", price: 5000 });
+      renderCustomTierRows();
+    }
+
+    function removeDraftTier(idx) {
+      if (draftTiers.length <= 1) return;
+      draftTiers.splice(idx, 1);
+      renderCustomTierRows();
+    }
+
+    function handleLocalPartyPhotos(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+
+      pendingPartyImages = [];
+      let loaded = 0;
+      files.forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          if (ev.target && typeof ev.target.result === "string") {
+            pendingPartyImages.push(ev.target.result);
+          }
+          loaded++;
+          if (loaded === files.length) {
+            document.getElementById("np-file-label").textContent = `${pendingPartyImages.length} photo${pendingPartyImages.length > 1 ? "s" : ""} selected`;
+            renderPartyImagePreview();
+          }
+        };
+        reader.readAsDataURL(file);
+      });    }
+
+    function renderPartyImagePreview() {
+      const wrap = document.getElementById("np-preview");
+      if (!wrap) return;
+      if (!pendingPartyImages.length) {
+        wrap.innerHTML = "";
+        return;
+      }
+      wrap.innerHTML = pendingPartyImages.map((src, i) => `
+        <div class="relative w-16 h-16 rounded-xl overflow-hidden border border-line">
+          <img src="${src}" alt="Preview ${i + 1}" class="w-full h-full object-cover" />
+          <button type="button" onclick="removePendingPhoto(${i})" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-obsidian/90 text-[10px] text-white flex items-center justify-center">✕</button>
+        </div>
+      `).join("");
+    }
+
+    function removePendingPhoto(idx) {
+      pendingPartyImages.splice(idx, 1);
+      document.getElementById("np-file-label").textContent = pendingPartyImages.length
+        ? `${pendingPartyImages.length} photo${pendingPartyImages.length > 1 ? "s" : ""} selected`
+        : "Choose photos from your device (multiple allowed)";
+      renderPartyImagePreview();
+    }
+
+    function handleCreateParty(e) {
+      e.preventDefault();
+      const title = document.getElementById("np-title").value.trim();
+      const city = document.getElementById("np-city").value;
+      const vibe = document.getElementById("np-vibe").value;
+      const venue = document.getElementById("np-venue").value.trim();
+      const dateLabel = document.getElementById("np-date").value.trim();
+      const dj = document.getElementById("np-dj").value.trim();
+      const addToSpotlight = Boolean(document.getElementById("np-spotlight")?.checked);
+
+      const cleanTiers = draftTiers
+        .map((t) => ({ name: String(t.name || "").trim() || "Regular", price: Math.max(0, Number(t.price) || 0) }))
+        .filter((t) => t.name);
+
+      if (!cleanTiers.length) cleanTiers.push({ name: "Regular", price: 3500 });
+
+      const fallbackSet = GALLERY_SETS[vibe.toLowerCase()] || GALLERY_SETS.rave;
+      const images = pendingPartyImages.length ? [...pendingPartyImages] : [...fallbackSet];
+
+      const newParty = {
+        id: "p_" + Date.now(),
+        title,
+        city,
+        vibe,
+        venue,
+        date: dateLabel,
+        eventTimestamp: Date.now() + 3 * 86400000,
+        dj: dj || "Boleto Lineup",
+        spotlight: addToSpotlight,
+        images,
+        tiers: cleanTiers,
+        createdAt: Date.now(),
+      };
+
+      state.parties.unshift(newParty);
+      if (addToSpotlight) {
+        state.spotlightPartyIdx = 0;
+        state.spotlightSlideIdx = 0;
+      }
+
+      pendingPartyImages = [];
+      draftTiers = [
+        { name: "Regular", price: 3500 },
+        { name: "VIP", price: 12000 },
+      ];
+      renderCustomTierRows();
+      document.getElementById("np-file-label").textContent = "Choose photos from your device (multiple allowed)";
+      renderPartyImagePreview();
+      e.target.reset();
+
+      saveState();
+      renderSpotlight();
+      renderParties();
+      renderAdmin();
+      showToast(addToSpotlight ? "Party published & added to Spotlight!" : "Party published!");
+    }
+
+    function renderAdmin() {
+      const totalRev = state.passes.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      document.getElementById("admin-total-rev").textContent = formatNGN(totalRev);
+
+      const revContainer = document.getElementById("admin-party-revenue");
+      revContainer.innerHTML = state.parties.map((party) => {
+        const partyPasses = state.passes.filter((p) => p.partyId === party.id);
+        const partyRevenue = partyPasses.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+        const checkedInCount = partyPasses.filter((p) => p.checkedIn).length;
+
+        return `
+          <div class="p-3.5 rounded-2xl bg-card border border-line flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-mono text-mint uppercase">${party.city} • ${party.vibe}</span>
+                ${party.spotlight ? `<span class="px-1.5 py-0.5 rounded bg-mint/15 text-mint font-mono text-[9px] font-bold">SPOTLIGHT</span>` : ""}
+              </div>
+              <p class="text-xs font-extrabold text-white truncate mt-0.5">${party.title}</p>
+              <p class="text-[11px] text-zinc-400 mt-0.5">${partyPasses.length} sold • ${checkedInCount} at gate</p>
+            </div>
+            <div class="flex flex-col items-end gap-1.5 shrink-0">
+              <span class="font-mono text-sm font-extrabold text-mint">${formatNGN(partyRevenue)}</span>
+              <button type="button" onclick="togglePartySpotlight('${party.id}')" class="px-2.5 py-1 rounded-lg border text-[10px] font-bold ${
+                party.spotlight
+                  ? "bg-mint/15 border-mint/40 text-mint"
+                  : "bg-obsidian border-line text-zinc-300 hover:border-mint"
+              }">
+                ${party.spotlight ? "★ In Spotlight" : "+ Spotlight"}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function handleVerifyCode(e) {
+      e.preventDefault();
+      const input = document.getElementById("scan-code-input");
+      const code = input.value.trim().toUpperCase();
+      const box = document.getElementById("scan-result");
+      const found = state.passes.find((p) => p.code.toUpperCase() === code);
+
+      box.classList.remove("hidden");
+      if (!found) {
+        box.className = "p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-200";
+        box.textContent = `No pass found for code ${code}.`;
+        return;
+      }
+
+      if (found.checkedIn) {
+        box.className = "p-3.5 rounded-xl border border-gold/40 bg-gold/10 text-xs text-gold";
+        box.textContent = `Pass ${found.code} (${found.partyTitle}) was already checked in.`;
+        return;
+      }
+
+      found.checkedIn = true;
+      saveState();
+      box.className = "p-3.5 rounded-xl border border-mint/40 bg-mint/10 text-xs text-mint font-semibold";
+      box.textContent = `Admitted: ${found.buyerName} • ${found.partyTitle} (${found.tierName}).`;
+      input.value = "";
+    }
+
+    // Auth
+    function renderAuthArea() {
+      const area = document.getElementById("auth-area");
+      if (!area) return;
+      if (state.user) {
+        area.innerHTML = `
+          <span class="hidden md:inline text-xs text-zinc-300">${state.user.name || state.user.email}</span>
+          <button type="button" onclick="logoutUser()" class="px-2.5 py-1.5 rounded-xl bg-surface border border-line text-xs font-semibold text-zinc-300 hover:text-white">Log out</button>
+        `;
+      } else {
+        area.innerHTML = `
+          <button type="button" onclick="openAuthModal('login')" class="px-2.5 py-1.5 rounded-xl bg-surface border border-line text-xs font-semibold text-zinc-200 hover:border-mint">Log in</button>
+          <button type="button" onclick="openAuthModal('signup')" class="px-2.5 py-1.5 rounded-xl bg-mint text-obsidian font-extrabold text-xs">Sign up</button>
+        `;
+      }
+    }
+
+    function openAuthModal(mode = "login") {
+      state.authMode = mode;
+      const isSignup = mode === "signup";
+      document.getElementById("auth-title").textContent = isSignup ? "Create Account" : "Log In";
+      document.getElementById("auth-name-wrap").classList.toggle("hidden", !isSignup);
+      document.getElementById("auth-switch-btn").textContent = isSignup
+        ? "Already have an account? Log in"
+        : "Need an account? Sign up";
+      document.getElementById("auth-modal").classList.remove("hidden");
+    }
+
+    function closeAuthModal() {
+      document.getElementById("auth-modal").classList.add("hidden");
+    }
+
+    function toggleAuthMode() {
+      openAuthModal(state.authMode === "login" ? "signup" : "login");
+    }
+
+    function handleAuthSubmit(e) {
+      e.preventDefault();
+      const email = document.getElementById("auth-email").value.trim();
+      const nameInput = document.getElementById("auth-name").value.trim();
+      const name = nameInput || email.split("@")[0];
+      state.user = { name, email };
+      saveState();
+      renderAuthArea();
+      closeAuthModal();
+      showToast(`Signed in as ${name}`);
+    }
+
+    function logoutUser() {
+      state.user = null;
+      saveState();
+      renderAuthArea();
+      showToast("Logged out.");
+    }
+
+    // Live timers & auto-scrolling galleries
+    setInterval(updateCountdowns, 1000);
+
+    setInterval(() => {
+      const pool = getSpotlightPool();
+      if (pool.length > 1) {
+        state.spotlightPartyIdx = (state.spotlightPartyIdx + 1) % pool.length;
+        state.spotlightSlideIdx = 0;
+      } else if (pool.length === 1) {
+        const imgs = pool[0].images || GALLERY_SETS.rave;
+        state.spotlightSlideIdx = (state.spotlightSlideIdx + 1) % imgs.length;
+      }
+      if (state.tab === "explore") renderSpotlight();
+
+      state.parties.forEach((p, idx) => {
+        if (p.images && p.images.length > 1) {
+          state.cardSlideIndices[p.id] = ((state.cardSlideIndices[p.id] || 0) + 1 + idx) % p.images.length;
+        }
+      });
+      if (state.tab === "explore") renderParties();
+    }, 3600);
+
+    // Boot
+    loadState();
+    renderAuthArea();
+    updatePassCounters();
+    renderCustomTierRows();
+    renderSpotlight();
+    renderParties();
+    renderAdmin();
+  </script>
+</body>
+</html>
