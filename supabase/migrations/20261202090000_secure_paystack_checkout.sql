@@ -129,6 +129,42 @@ begin
 end;
 $$;
 
+create or replace function public.cancel_ticket_order(p_reference text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_order public.orders%rowtype;
+  v_item public.order_items%rowtype;
+begin
+  select * into v_order from public.orders where reference = p_reference;
+  if not found then return false; end if;
+
+  select * into v_item from public.order_items where order_id = v_order.id limit 1;
+  if not found then return false; end if;
+
+  perform 1 from public.ticket_types
+  where id = v_item.ticket_type_id
+  for update;
+
+  select * into v_order from public.orders where id = v_order.id for update;
+  if v_order.status <> 'pending' then return false; end if;
+
+  update public.ticket_types
+  set quantity_reserved = greatest(0, quantity_reserved - v_item.quantity),
+      updated_at = now()
+  where id = v_item.ticket_type_id;
+
+  update public.orders
+  set status = 'cancelled', updated_at = now()
+  where id = v_order.id;
+
+  return true;
+end;
+$;
+
 create or replace function public.fulfill_paystack_order(
   p_reference text,
   p_transaction_id text,
@@ -227,6 +263,8 @@ end;
 $$;
 
 revoke all on function public.create_ticket_order(uuid, integer, text) from public, anon, authenticated;
+revoke all on function public.cancel_ticket_order(text) from public, anon, authenticated;
 revoke all on function public.fulfill_paystack_order(text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.create_ticket_order(uuid, integer, text) to service_role;
+grant execute on function public.cancel_ticket_order(text) to service_role;
 grant execute on function public.fulfill_paystack_order(text, text, jsonb) to service_role;
