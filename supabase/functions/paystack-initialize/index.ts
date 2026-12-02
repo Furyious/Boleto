@@ -14,7 +14,7 @@ function dbConfig() {
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
   const secret = keys ? JSON.parse(keys).default : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !secret) throw new Error("Supabase server credentials are unavailable.");
-  return { url: url.replace(/\\/$/, ""), secret };
+  return { url: url.endsWith("/") ? url.slice(0, -1) : url, secret };
 }
 
 async function dbRequest(path: string, init: RequestInit = {}) {
