@@ -10,9 +10,9 @@ These functions are the server-side payment boundary. They use the Supabase proj
 
 ## Required Supabase function secrets
 
-Already present according to the project owner screenshot:
+Configure this as a Supabase Edge Function secret named `PAYSTACK_SECRET_KEY`:
 
-- `PAYSTACK_SECRET_KEY`
+- If the key is currently stored in Supabase Vault or another database record, it is **not** automatically exposed as a Deno environment variable. Do not retrieve it into chat or commit it. Add it to the Edge Function secrets configuration through the Supabase Dashboard instead.
 
 Recommended before configuring the Paystack webhook:
 
