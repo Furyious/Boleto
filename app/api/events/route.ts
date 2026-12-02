@@ -52,19 +52,20 @@ export async function GET() {
     const rows = await response.json() as SupabaseEvent[];
     const events = rows.map((event, index) => {
       const available = event.ticket_types.filter(ticket => ticket.quantity_total > ticket.quantity_sold);
-      const lowest = available.reduce<number | null>((min, ticket) =>
-        min === null || ticket.price_kobo < min ? ticket.price_kobo : min, null);
+      const lowest = available.reduce<(typeof available)[number] | null>((min, ticket) =>
+        min === null || ticket.price_kobo < min.price_kobo ? ticket : min, null);
       const date = new Date(event.starts_at);
       return {
         id: event.id,
+        ticketTypeId: lowest?.id || null,
         title: event.title,
         category: event.category,
         day: new Intl.DateTimeFormat("en-NG", { day: "2-digit" }).format(date),
         month: new Intl.DateTimeFormat("en-NG", { month: "short" }).format(date).toUpperCase(),
         date: new Intl.DateTimeFormat("en-NG", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date),
         place: [event.venue_name, event.city].filter(Boolean).join(", "),
-        price: lowest === null ? "Sold out" : new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(lowest / 100),
-        amount: lowest === null ? 0 : Math.round(lowest / 100),
+        price: lowest === null ? "Sold out" : new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(lowest.price_kobo / 100),
+        amount: lowest === null ? 0 : Math.round(lowest.price_kobo / 100),
         symbol: symbols[event.category] || "🎟️",
         tone: tones[index % tones.length],
         tag: available.length ? "Available" : "Sold out"
