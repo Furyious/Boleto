@@ -1302,6 +1302,9 @@
       .eq("status", "published").order("starts_at", { ascending: true });
     if (error) {
       console.error(error);
+      state.parties = [];
+      renderSpotlight();
+      renderParties();
       showToast("Could not load parties. Please refresh.");
       return;
     }
@@ -1432,6 +1435,9 @@
     document.getElementById("spotlight-tiers").innerHTML = item.tiers.map((t, i) =>
       '<button type="button" onclick="openCheckout(\'' + item.id + '\',' + i + ')" class="px-2.5 py-1 rounded-lg bg-obsidian/85 border border-line hover:border-mint text-[11px] flex items-center gap-1.5"><span class="text-zinc-200 font-semibold">' + safeText(t.name) + '</span><span class="font-mono text-mint font-extrabold">' + formatNGN(t.price) + '</span></button>'
     ).join("");
+    const canBuy = available.length > 0;
+    document.getElementById("spotlight-btn").disabled = !canBuy;
+    document.getElementById("spotlight-detail-btn").disabled = false;
     document.getElementById("spotlight-btn").onclick = () => openCheckout(item.id, 0);
     document.getElementById("spotlight-detail-btn").onclick = () => openDetailModal(item.id);
     const counter = document.getElementById("spotlight-counter");
