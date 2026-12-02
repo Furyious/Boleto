@@ -24,8 +24,6 @@ declare
   v_order_id uuid;
   v_reference text;
   v_total bigint;
-  v_title text;
-  v_ticket_name text;
 begin
   if p_quantity is null or p_quantity < 1 or p_quantity > 10 then
     raise exception 'Quantity must be between 1 and 10' using errcode = '22023';
@@ -144,7 +142,6 @@ declare
   v_order public.orders%rowtype;
   v_item public.order_items%rowtype;
   v_ticket public.ticket_types%rowtype;
-  v_event_id uuid;
 begin
   select * into v_order from public.orders where reference = p_reference;
   if not found then
