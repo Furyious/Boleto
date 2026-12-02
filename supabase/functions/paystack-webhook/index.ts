@@ -58,6 +58,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   const secret = Deno.env.get("PAYSTACK_SECRET_KEY");
   if (!secret) return new Response("Webhook not configured", { status: 503 });
+  if (secret.startsWith("sk_live_") && Deno.env.get("PAYSTACK_LIVE_ENABLED") !== "true") {
+    return new Response("Live payments are disabled", { status: 503 });
+  }
 
   const raw = new Uint8Array(await req.arrayBuffer());
   if (!await validSignature(req, raw, secret)) return new Response("Invalid signature", { status: 401 });
