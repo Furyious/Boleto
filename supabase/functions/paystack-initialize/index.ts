@@ -1,5 +1,3 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
-
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -11,14 +9,23 @@ function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: cors });
 }
 
-function adminClient() {
+function dbConfig() {
   const url = Deno.env.get("SUPABASE_URL");
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const keyMap = Deno.env.get("SUPABASE_SECRET_KEYS");
-  const secret = legacy || (keyMap ? JSON.parse(keyMap).default : undefined);
+  const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  const secret = keys ? JSON.parse(keys).default : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !secret) throw new Error("Supabase server credentials are unavailable.");
-  return createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  return { url: url.replace(/\\/$/, ""), secret };
 }
+
+async function dbRequest(path: string, init: RequestInit = {}) {
+  const { url, secret } = dbConfig();
+  const headers = new Headers(init.headers);
+  headers.set("apikey", secret);
+  headers.set("Content-Type", "application/json");
+  // Supabase secret API keys are sent only as apikey, never as a Bearer JWT.
+  return fetch(url + path, { ...init, headers, cache: "no-store" });
+}
+
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -39,14 +46,12 @@ Deno.serve(async (req) => {
       return reply({ error: "Enter a valid email and ticket quantity." }, 400);
     }
 
-    const supabase = adminClient();
-    const { data: order, error: orderError } = await supabase.rpc("create_ticket_order", {
-      p_ticket_type_id: ticketTypeId,
-      p_quantity: quantity,
-      p_email: email,
+    const orderResponse = await dbRequest("/rest/v1/rpc/create_ticket_order", {
+      method: "POST", body: JSON.stringify({ p_ticket_type_id: ticketTypeId, p_quantity: quantity, p_email: email }),
     });
-    if (orderError || !order) {
-      return reply({ error: orderError?.message || "Could not reserve tickets." }, 409);
+    const order = await orderResponse.json();
+    if (!orderResponse.ok || !order) {
+      return reply({ error: order?.message || "Could not reserve tickets." }, 409);
     }
 
     const siteUrl = Deno.env.get("BOLETO_SITE_URL")?.replace(/\/$/, "");
@@ -73,7 +78,6 @@ Deno.serve(async (req) => {
 
     if (!paymentResponse.ok || !payment.status || !payment.data?.authorization_url
       || payment.data.reference !== order.reference) {
-      await supabase.rpc("cancel_ticket_order", { p_reference: order.reference });
       return reply({ error: payment.message || "Paystack could not start this payment." }, 502);
     }
 
