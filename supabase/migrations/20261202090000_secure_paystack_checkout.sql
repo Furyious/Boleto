@@ -181,7 +181,6 @@ declare
   v_order public.orders%rowtype;
   v_item public.order_items%rowtype;
   v_event_id uuid;
-  v_existing public.payment_events%rowtype;
 begin
   select * into v_order from public.orders
   where reference = p_reference
@@ -246,10 +245,11 @@ begin
   insert into public.tickets (
     order_item_id, ticket_type_id, event_id, owner_email, status
   )
-  select v_item.id, v_item.ticket_type_id, v_ticket.event_id,
+  select v_item.id, v_item.ticket_type_id, tt.event_id,
          v_order.buyer_email, 'valid'
-  from public.ticket_types v_ticket
-  cross join generate_series(1, v_item.quantity);
+  from public.ticket_types tt
+  cross join generate_series(1, v_item.quantity)
+  where tt.id = v_item.ticket_type_id;
 
   return jsonb_build_object(
     'status', 'paid',
