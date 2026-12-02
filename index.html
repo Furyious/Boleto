@@ -1555,7 +1555,7 @@
       const response = await fetch(BOLETO_SUPABASE_URL + "/functions/v1/paystack-initialize", {
         method: "POST",
         headers: { "Content-Type": "application/json", "apikey": BOLETO_SUPABASE_KEY },
-        body: JSON.stringify({ ticketTypeId: tier.id, email: email, quantity: quantity })
+        body: JSON.stringify({ ticketTypeId: tier.id, email: email, name: document.getElementById("co-name").value.trim(), quantity: quantity })
       });
       const result = await response.json();
       if (!response.ok || !result.authorization_url || !result.reference) throw new Error(result.error || "Could not start payment.");
@@ -1579,8 +1579,8 @@
       if (!response.ok || result.status !== "success") throw new Error(result.message || "Payment could not be verified.");
       const current = JSON.parse(localStorage.getItem(BOLETO_PASSES_KEY) || "[]");
       const issued = (result.tickets || []).map(t => ({
-        code:t.code, partyTitle:result.eventTitle, tierName:"Ticket", amount:Number(result.amount || 0) / Math.max(1,Number(result.quantity || 1)) / 100,
-        buyerName:"Ticket holder", buyerEmail:"", city:"", date:"", checkedIn:t.status === "used", reference:result.reference
+        code:t.code, partyTitle:result.eventTitle, tierName:result.tierName || "Ticket", amount:Number(result.amount || 0) / Math.max(1,Number(result.quantity || 1)) / 100,
+        buyerName:result.buyerName || "Ticket holder", buyerEmail:result.buyerEmail || "", city:"", date:"", checkedIn:t.status === "used", reference:result.reference
       }));
       const merged = issued.filter(t => !current.some(x => x.code === t.code)).concat(current);
       state.passes = merged; saveState();
