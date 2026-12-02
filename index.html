@@ -878,47 +878,11 @@
 
     function handleCheckoutSubmit(e) {
       e.preventDefault();
-      const party = state.parties.find((p) => p.id === state.checkoutPartyId);
-      if (!party) return;
-      const tier = (party.tiers && party.tiers[state.checkoutTierIndex]) || { name: "Regular", price: 0 };
-      const qty = Math.max(1, parseInt(document.getElementById("co-qty").value, 10) || 1);
-      const totalNgn = Number(tier.price) * qty;
-      const name = document.getElementById("co-name").value.trim();
-      const email = document.getElementById("co-email").value.trim();
-
-      if (typeof PaystackPop === "undefined" || !PAYSTACK_PUBLIC_KEY.startsWith("pk_")) {
-        issuePasses(name, email, qty, "SIMULATED");
-        return;
-      }
-
-      const handler = PaystackPop.setup({
-        key: PAYSTACK_PUBLIC_KEY,
-        email,
-        amount: Math.max(100, totalNgn * 100),
-        currency: "NGN",
-        ref: "BLT_" + Date.now(),
-        metadata: {
-          custom_fields: [
-            { display_name: "Buyer Name", variable_name: "buyer_name", value: name },
-            { display_name: "Party", variable_name: "party_title", value: party.title },
-            { display_name: "Tier", variable_name: "tier_name", value: tier.name },
-          ],
-        },
-        callback: function (response) {
-          issuePasses(name, email, qty, response.reference);
-        },
-        onClose: function () {
-          showToast("Payment window closed.");
-        },
-      });
-      handler.openIframe();
+      showToast("Secure checkout is loading. Refresh the page and try again.");
     }
 
     function simulateInstantPass() {
-      const name = (document.getElementById("co-name").value || "Partygoer").trim();
-      const email = (document.getElementById("co-email").value || "guest@boleto.ng").trim();
-      const qty = Math.max(1, parseInt(document.getElementById("co-qty").value, 10) || 1);
-      issuePasses(name, email, qty, "TEST_PASS");
+      showToast("Test ticket issuance is disabled.");
     }
 
     function updatePassCounters() {
