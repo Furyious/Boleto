@@ -14,7 +14,7 @@ function dbConfig() {
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
   const secret = keys ? JSON.parse(keys).default : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !secret) throw new Error("Supabase server credentials are unavailable.");
-  return { url: url.replace(/\/$/, ""), secret };
+  return { url: url.replace(/\\/$/, ""), secret };
 }
 
 async function dbRequest(path: string, init: RequestInit = {}) {
@@ -69,9 +69,30 @@ async function verifyAndFulfill(reference: string) {
     console.error("Order fulfillment failed:", fulfillment);
     return { error: "Payment was confirmed but ticket fulfillment needs support review.", status: 500 };
   }
-
   if (fulfillment?.status === "paid_unfulfilled") {
     return { error: fulfillment.message, status: 409 };
+  }
+
+  // Return ticket access only after Paystack verification and successful/idempotent fulfillment.
+  const ticketsUrl = new URL(dbConfig().url + "/rest/v1/tickets");
+  ticketsUrl.search = new URLSearchParams({
+    select: "qr_token,status",
+    order_item_id: "eq." + order.order_items?.[0]?.id,
+    order: "created_at.asc",
+  }).toString();
+  // Resolve the order item id from the verified order in a separate narrow query.
+  const itemUrl = new URL(dbConfig().url + "/rest/v1/order_items");
+  itemUrl.search = new URLSearchParams({ select: "id", order_id: "eq." + order.id, limit: "1" }).toString();
+  const itemResponse = await dbRequest(itemUrl.pathname + itemUrl.search);
+  const items = await itemResponse.json();
+  if (!itemResponse.ok || !items?.[0]?.id) {
+    return { error: "Payment confirmed, but ticket access needs support review.", status: 500 };
+  }
+  ticketsUrl.searchParams.set("order_item_id", "eq." + items[0].id);
+  const ticketsResponse = await dbRequest(ticketsUrl.pathname + ticketsUrl.search);
+  const tickets = await ticketsResponse.json();
+  if (!ticketsResponse.ok || !Array.isArray(tickets) || tickets.length !== Number(order.order_items?.[0]?.quantity || 0)) {
+    return { error: "Payment confirmed, but ticket access needs support review.", status: 500 };
   }
 
   return {
@@ -81,6 +102,10 @@ async function verifyAndFulfill(reference: string) {
     currency: "NGN",
     eventTitle: order.order_items?.[0]?.event_title_snapshot || "Boleto event",
     quantity: Number(order.order_items?.[0]?.quantity || 0),
+    tickets: tickets.map((ticket: { qr_token: string; status: string }) => ({
+      code: ticket.qr_token,
+      status: ticket.status,
+    })),
   };
 }
 
