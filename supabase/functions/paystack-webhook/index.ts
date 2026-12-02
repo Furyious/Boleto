@@ -1,3 +1,5 @@
+export {};
+
 function dbConfig() {
   const url = Deno.env.get("SUPABASE_URL");
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
