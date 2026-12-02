@@ -72,13 +72,11 @@ Deno.serve(async (req) => {
     const reference = String(event.data?.reference || "");
     if (!/^BOL-[A-F0-9]{24}$/.test(reference)) return new Response("OK", { status: 200 });
 
-    const verified = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-      headers: { Authorization: `Bearer ${secret}` },
-    });
-    const result = await verified.json();
-    const payment = result.data;
-    if (!verified.ok || !result.status || payment?.status !== "success"
-      || payment.reference !== reference || payment.currency !== "NGN") {
+    // The raw-body signature authenticates this event. Check the signed
+    // transaction fields against our stored order before fulfillment.
+    const payment = event.data;
+    if (payment?.status !== "success" || payment.reference !== reference
+      || payment.currency !== "NGN" || !payment.id) {
       return new Response("Payment not verified", { status: 400 });
     }
 
