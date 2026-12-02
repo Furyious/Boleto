@@ -131,43 +131,6 @@ begin
 end;
 $$;
 
-create or replace function public.cancel_ticket_order(p_reference text)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_order public.orders%rowtype;
-  v_item public.order_items%rowtype;
-begin
-  select * into v_order from public.orders
-  where reference = p_reference
-  for update;
-
-  if not found or v_order.status <> 'pending' then
-    return false;
-  end if;
-
-  select * into v_item from public.order_items
-  where order_id = v_order.id
-  limit 1;
-
-  if found then
-    update public.ticket_types
-    set quantity_reserved = greatest(0, quantity_reserved - v_item.quantity),
-        updated_at = now()
-    where id = v_item.ticket_type_id;
-  end if;
-
-  update public.orders
-  set status = 'cancelled', updated_at = now()
-  where id = v_order.id;
-
-  return true;
-end;
-$$;
-
 create or replace function public.fulfill_paystack_order(
   p_reference text,
   p_transaction_id text,
@@ -180,16 +143,21 @@ as $$
 declare
   v_order public.orders%rowtype;
   v_item public.order_items%rowtype;
+  v_ticket public.ticket_types%rowtype;
   v_event_id uuid;
 begin
-  select * into v_order from public.orders
-  where reference = p_reference
-  for update;
-
+  select * into v_order from public.orders where reference = p_reference;
   if not found then
     raise exception 'Order not found' using errcode = 'P0002';
   end if;
 
+  select * into v_item from public.order_items where order_id = v_order.id limit 1;
+  if not found then raise exception 'Order has no ticket item' using errcode = 'P0001'; end if;
+
+  select * into v_ticket from public.ticket_types where id = v_item.ticket_type_id for update;
+  if not found then raise exception 'Ticket type not found' using errcode = 'P0002'; end if;
+
+  select * into v_order from public.orders where id = v_order.id for update;
   if v_order.status = 'paid' then
     return jsonb_build_object('status', 'paid', 'reference', v_order.reference);
   end if;
@@ -204,14 +172,6 @@ begin
 
   if v_event_id is null then
     return jsonb_build_object('status', 'duplicate', 'reference', p_reference);
-  end if;
-
-  select * into v_item from public.order_items
-  where order_id = v_order.id
-  limit 1;
-
-  if not found then
-    raise exception 'Order has no ticket item' using errcode = 'P0001';
   end if;
 
   if v_order.status <> 'pending' then
@@ -262,8 +222,6 @@ end;
 $$;
 
 revoke all on function public.create_ticket_order(uuid, integer, text) from public, anon, authenticated;
-revoke all on function public.cancel_ticket_order(text) from public, anon, authenticated;
 revoke all on function public.fulfill_paystack_order(text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.create_ticket_order(uuid, integer, text) to service_role;
-grant execute on function public.cancel_ticket_order(text) to service_role;
 grant execute on function public.fulfill_paystack_order(text, text, jsonb) to service_role;
