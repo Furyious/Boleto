@@ -39,7 +39,7 @@ export async function GET() {
   try {
     const endpoint = new URL("/rest/v1/events", url);
     endpoint.search = new URLSearchParams({
-      select: "id,title,category,starts_at,venue_name,city,ticket_types(id,name,price_kobo,quantity_total,quantity_sold)",
+      select: "id,title,category,starts_at,venue_name,city,ticket_types(id,name,price_kobo,quantity_total,quantity_sold,quantity_reserved)",
       status: "eq.published",
       order: "starts_at.asc"
     }).toString();
