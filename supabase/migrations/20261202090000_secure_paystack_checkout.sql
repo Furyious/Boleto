@@ -159,6 +159,24 @@ begin
     return jsonb_build_object('status', 'paid', 'reference', v_order.reference);
   end if;
 
+  if v_order.status <> 'pending' then
+    return jsonb_build_object(
+      'status', 'paid_unfulfilled',
+      'reference', p_reference,
+      'message', 'Payment succeeded after the order was cancelled; manual reconciliation is required.'
+    );
+  end if;
+
+  -- Record the transaction only after the order is eligible for fulfillment.
+  -- This avoids permanently marking a paid-but-unfulfilled order as a duplicate.
+  if v_ticket.quantity_sold + v_item.quantity > v_ticket.quantity_total then
+    return jsonb_build_object(
+      'status', 'paid_unfulfilled',
+      'reference', p_reference,
+      'message', 'Payment succeeded but inventory could not be confirmed; manual reconciliation is required.'
+    );
+  end if;
+
   insert into public.payment_events (
     provider, provider_event_id, event_type, order_reference, payload, processed_at
   ) values (
@@ -169,14 +187,6 @@ begin
 
   if v_event_id is null then
     return jsonb_build_object('status', 'duplicate', 'reference', p_reference);
-  end if;
-
-  if v_order.status <> 'pending' then
-    return jsonb_build_object(
-      'status', 'paid_unfulfilled',
-      'reference', p_reference,
-      'message', 'Payment succeeded after the order was cancelled; manual reconciliation is required.'
-    );
   end if;
 
   update public.ticket_types
