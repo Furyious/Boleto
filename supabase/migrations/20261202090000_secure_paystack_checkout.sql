@@ -142,6 +142,7 @@ declare
   v_order public.orders%rowtype;
   v_item public.order_items%rowtype;
   v_ticket public.ticket_types%rowtype;
+  v_event_id uuid;
 begin
   select * into v_order from public.orders where reference = p_reference;
   if not found then
