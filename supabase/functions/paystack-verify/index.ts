@@ -1,5 +1,3 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
-
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -11,26 +9,35 @@ function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: cors });
 }
 
-function adminClient() {
+function dbConfig() {
   const url = Deno.env.get("SUPABASE_URL");
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
-  const secret = legacy || (keys ? JSON.parse(keys).default : undefined);
+  const secret = keys ? JSON.parse(keys).default : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !secret) throw new Error("Supabase server credentials are unavailable.");
-  return createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  return { url: url.replace(/\/$/, ""), secret };
+}
+
+async function dbRequest(path: string, init: RequestInit = {}) {
+  const { url, secret } = dbConfig();
+  const headers = new Headers(init.headers);
+  headers.set("apikey", secret);
+  headers.set("Content-Type", "application/json");
+  return fetch(url + path, { ...init, headers, cache: "no-store" });
 }
 
 async function verifyAndFulfill(reference: string) {
   const secret = Deno.env.get("PAYSTACK_SECRET_KEY");
   if (!secret) throw new Error("Payment processing is not configured.");
-  const supabase = adminClient();
-
-  const { data: order, error: orderError } = await supabase
-    .from("orders")
-    .select("id,reference,buyer_email,total_kobo,status,order_items(event_title_snapshot,quantity)")
-    .eq("reference", reference)
-    .maybeSingle();
-  if (orderError || !order) return { error: "Order not found.", status: 404 };
+  const orderUrl = new URL(dbConfig().url + "/rest/v1/orders");
+  orderUrl.search = new URLSearchParams({
+    select: "id,reference,buyer_email,total_kobo,status,order_items(event_title_snapshot,quantity)",
+    reference: "eq." + reference,
+    limit: "1",
+  }).toString();
+  const orderResponse = await dbRequest(orderUrl.pathname + orderUrl.search);
+  const orders = await orderResponse.json();
+  const order = orders?.[0];
+  if (!orderResponse.ok || !order) return { error: "Order not found.", status: 404 };
 
   const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${secret}` },
@@ -46,19 +53,17 @@ async function verifyAndFulfill(reference: string) {
     return { error: "Payment has not been confirmed for this order.", status: 402 };
   }
 
-  const { data: fulfillment, error: fulfillmentError } = await supabase.rpc("fulfill_paystack_order", {
-    p_reference: reference,
-    p_transaction_id: String(payment.id),
-    p_payload: {
-      transaction_id: String(payment.id),
-      channel: payment.channel,
-      paid_at: payment.paid_at,
-      currency: payment.currency,
-      amount: payment.amount,
-    },
+  const fulfillmentResponse = await dbRequest("/rest/v1/rpc/fulfill_paystack_order", {
+    method: "POST",
+    body: JSON.stringify({
+      p_reference: reference,
+      p_transaction_id: String(payment.id),
+      p_payload: { transaction_id: String(payment.id), channel: payment.channel, paid_at: payment.paid_at, currency: payment.currency, amount: payment.amount },
+    }),
   });
-  if (fulfillmentError) {
-    console.error("Order fulfillment failed:", fulfillmentError);
+  const fulfillment = await fulfillmentResponse.json();
+  if (!fulfillmentResponse.ok) {
+    console.error("Order fulfillment failed:", fulfillment);
     return { error: "Payment was confirmed but ticket fulfillment needs support review.", status: 500 };
   }
 
