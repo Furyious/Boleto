@@ -37,6 +37,7 @@ Deno.serve(async (req) => {
     return reply({ error: "Live payments are disabled until Boleto completes its launch checks." }, 503);
   }
 
+  let reservedReference: string | null = null;
   try {
     const body = await req.json();
     const ticketTypeId = String(body.ticketTypeId || "");
@@ -56,6 +57,8 @@ Deno.serve(async (req) => {
     if (!orderResponse.ok || !order) {
       return reply({ error: order?.message || "Could not reserve tickets." }, 409);
     }
+
+    reservedReference = String(order.reference);
 
     const siteUrl = Deno.env.get("BOLETO_SITE_URL")?.replace(/\/$/, "");
     const paystackBody: Record<string, unknown> = {
@@ -81,6 +84,10 @@ Deno.serve(async (req) => {
 
     if (!paymentResponse.ok || !payment.status || !payment.data?.authorization_url
       || payment.data.reference !== order.reference) {
+      await dbRequest("/rest/v1/rpc/cancel_ticket_order", {
+        method: "POST", body: JSON.stringify({ p_reference: order.reference }),
+      });
+      reservedReference = null;
       return reply({ error: payment.message || "Paystack could not start this payment." }, 502);
     }
 
@@ -89,6 +96,15 @@ Deno.serve(async (req) => {
       reference: order.reference,
     });
   } catch (error) {
+    if (reservedReference) {
+      try {
+        await dbRequest("/rest/v1/rpc/cancel_ticket_order", {
+          method: "POST", body: JSON.stringify({ p_reference: reservedReference }),
+        });
+      } catch (releaseError) {
+        console.error("Could not release checkout reservation:", releaseError);
+      }
+    }
     console.error("Paystack initialization failed:", error);
     return reply({ error: "Unable to start checkout right now." }, 500);
   }
