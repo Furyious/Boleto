@@ -33,6 +33,9 @@ Deno.serve(async (req) => {
 
   const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
   if (!paystackSecret) return reply({ error: "Payment processing is not configured." }, 503);
+  if (paystackSecret.startsWith("sk_live_") && Deno.env.get("PAYSTACK_LIVE_ENABLED") !== "true") {
+    return reply({ error: "Live payments are disabled until Boleto completes its launch checks." }, 503);
+  }
 
   try {
     const body = await req.json();
