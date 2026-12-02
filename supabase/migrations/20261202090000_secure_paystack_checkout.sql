@@ -29,7 +29,7 @@ begin
     raise exception 'Quantity must be between 1 and 10' using errcode = '22023';
   end if;
   if p_email is null or length(trim(p_email)) > 254
-     or trim(p_email) !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$' then
+     or trim(p_email) !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+[.][A-Z]{2,}$' then
     raise exception 'A valid email address is required' using errcode = '22023';
   end if;
 
@@ -198,11 +198,8 @@ begin
     and quantity_sold + v_item.quantity <= quantity_total;
 
   if not found then
-    return jsonb_build_object(
-      'status', 'paid_unfulfilled',
-      'reference', p_reference,
-      'message', 'Payment succeeded but inventory could not be confirmed; manual reconciliation is required.'
-    );
+    raise exception 'Payment succeeded but inventory could not be confirmed; manual reconciliation is required.'
+      using errcode = 'P0001';
   end if;
 
   update public.orders
