@@ -5,6 +5,7 @@ import { ArrowRight, CalendarDays, MapPin, Search, X, LoaderCircle, Ticket } fro
 
 type EventCard = {
   id: string;
+  ticketTypeId: string | null;
   title: string;
   category: string;
   day: string;
@@ -48,12 +49,12 @@ export default function Home() {
 
   async function checkout(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!selected) return;
+    if (!selected?.ticketTypeId) return;
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/paystack/initialize", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({eventId:selected.id,email,quantity})
+        body:JSON.stringify({ticketTypeId:selected.ticketTypeId,email,quantity})
       });
       const data = await response.json();
       if (!response.ok || !data.authorization_url) throw new Error(data.error || "Unable to start payment. Please try again.");
@@ -83,7 +84,7 @@ export default function Home() {
       <div className="categories">{categories.map(c=><button key={c} className={`category ${active===c?"active":""}`} onClick={()=>setActive(c)}>{c}</button>)}</div>
       <div className="event-grid">{loadingEvents ? <div className="empty">Loading events…</div> : eventsError ? <div className="empty">{eventsError}</div> : filtered.length ? filtered.map(event=><article className="event-card" key={event.id}>
         <div className="event-image" style={{background:event.tone}}><div className="event-date"><b>{event.day}</b><small>{event.month}</small></div><span className="symbol">{event.symbol}</span></div>
-        <div className="event-info"><div className="event-type">{event.category} · {event.tag}</div><h3>{event.title}</h3><div className="event-meta"><CalendarDays size={14}/>{event.date}</div><div className="event-meta"><MapPin size={14}/>{event.place}</div><div className="event-bottom"><div className="price">{event.price} <small>/ person</small></div><button className="card-link" onClick={()=>{setSelected(event);setQuantity(1);setError("");}}>Get tickets <ArrowRight size={13} style={{verticalAlign:"middle"}}/></button></div></div>
+        <div className="event-info"><div className="event-type">{event.category} · {event.tag}</div><h3>{event.title}</h3><div className="event-meta"><CalendarDays size={14}/>{event.date}</div><div className="event-meta"><MapPin size={14}/>{event.place}</div><div className="event-bottom"><div className="price">{event.price} <small>/ person</small></div><button className="card-link" disabled={!event.ticketTypeId} onClick={()=>{setSelected(event);setQuantity(1);setError("");}}>Get tickets <ArrowRight size={13} style={{verticalAlign:"middle"}}/></button></div></div>
       </article>):<div className="empty">No published events yet. Check back soon.</div>}</div>
     </div></section>
 
