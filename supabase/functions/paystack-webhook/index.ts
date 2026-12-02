@@ -31,7 +31,8 @@ async function hmacHex(secret: string, message: Uint8Array) {
 
 async function validSignature(req: Request, raw: Uint8Array, secret: string) {
   const modern = req.headers.get("paystack-signature");
-  if (modern) {
+  const webhookSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET");
+  if (modern && webhookSecret) {
     const fields = modern.split(",").map((part) => part.trim());
     const timestamp = fields.find((field) => field.startsWith("t="))?.slice(2);
     const signatures = fields.filter((field) => field.startsWith("v1=")).map((field) => field.slice(3));
@@ -41,7 +42,7 @@ async function validSignature(req: Request, raw: Uint8Array, secret: string) {
     const signed = new Uint8Array(prefix.length + raw.length);
     signed.set(prefix);
     signed.set(raw, prefix.length);
-    const expected = await hmacHex(secret, signed);
+    const expected = await hmacHex(webhookSecret, signed);
     return signatures.some((entry) => {
       const signature = entry.split(":").at(-1) || "";
       return /^[a-f0-9]{128}$/i.test(signature) && safeEqual(expected, signature.toLowerCase());
