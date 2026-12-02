@@ -28,6 +28,9 @@ async function dbRequest(path: string, init: RequestInit = {}) {
 async function verifyAndFulfill(reference: string) {
   const secret = Deno.env.get("PAYSTACK_SECRET_KEY");
   if (!secret) throw new Error("Payment processing is not configured.");
+  if (secret.startsWith("sk_live_") && Deno.env.get("PAYSTACK_LIVE_ENABLED") !== "true") {
+    throw new Error("Live payments are disabled until Boleto completes its launch checks.");
+  }
   const orderUrl = new URL(dbConfig().url + "/rest/v1/orders");
   orderUrl.search = new URLSearchParams({
     select: "id,reference,buyer_email,total_kobo,status,order_items(event_title_snapshot,quantity)",
