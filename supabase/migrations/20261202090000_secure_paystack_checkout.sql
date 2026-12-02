@@ -163,7 +163,7 @@ begin
 
   return true;
 end;
-$;
+$$;
 
 create or replace function public.fulfill_paystack_order(
   p_reference text,
