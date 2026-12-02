@@ -13,6 +13,7 @@ type SupabaseEvent = {
     price_kobo: number;
     quantity_total: number;
     quantity_sold: number;
+    quantity_reserved: number;
   }>;
 };
 
@@ -51,7 +52,7 @@ export async function GET() {
     }
     const rows = await response.json() as SupabaseEvent[];
     const events = rows.map((event, index) => {
-      const available = event.ticket_types.filter(ticket => ticket.quantity_total > ticket.quantity_sold);
+      const available = event.ticket_types.filter(ticket => ticket.quantity_total > ticket.quantity_sold + ticket.quantity_reserved);
       const lowest = available.reduce<(typeof available)[number] | null>((min, ticket) =>
         min === null || ticket.price_kobo < min.price_kobo ? ticket : min, null);
       const date = new Date(event.starts_at);
