@@ -1955,7 +1955,7 @@
     if (data.status === "not_found") { showGateResult("Ticket not found for your events.", "error"); return; }
     if (data.status === "already_used") { showGateResult("This ticket was already checked in.", "warning"); return; }
     if (data.status !== "checked_in") { showGateResult("Ticket status could not be confirmed. Please try again.", "error"); return; }
-    showGateResult("ADMITTED • " + data.event_title + " • " + data.ticket_name, "success");
+    showGateResult("ADMITTED • " + (data.event_title || "Boleto event") + " • " + (data.ticket_name || "Ticket"), "success");
     input.value = "";
   }
   function renderAuthArea() {
