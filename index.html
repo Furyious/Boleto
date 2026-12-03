@@ -30,6 +30,9 @@
     };
   </script>
   <style>
+    #view-explore { visibility: hidden; }
+    body.boleto-ready #view-explore { visibility: visible; }
+    body.boleto-loading #view-explore { visibility: hidden; }
     body {
       background-color: #09090B;
       color: #FAFAFA;
@@ -1269,10 +1272,14 @@
       state.parties = [];
       renderSpotlight();
       renderParties();
+      document.body.classList.remove("boleto-loading");
+      document.body.classList.add("boleto-ready");
       showToast("Could not load parties. Please refresh.");
       return;
     }
     state.parties = (data || []).map(partyFromRow);
+    document.body.classList.remove("boleto-loading");
+    document.body.classList.add("boleto-ready");
     state.spotlightPartyIdx = 0;
     state.spotlightSlideIdx = 0;
     renderSpotlight();
@@ -1594,7 +1601,10 @@
       e.target.value = "";
       return;
     }
-    const invalid = files.find(f => !["image/jpeg","image/png","image/webp"].includes(f.type));
+    const invalid = files.find(f => {
+      const ext = (f.name.split(".").pop() || "").toLowerCase();
+      return !["image/jpeg","image/png","image/webp"].includes(f.type) && !["jpg","jpeg","png","webp"].includes(ext);
+    });
     if (invalid) {
       showToast("Use JPG, PNG, or WEBP photos. Convert HEIC/HEIF images to JPG first.");
       e.target.value = "";
@@ -1613,22 +1623,41 @@
     renderPartyImagePreview();
   }
   async function preparePartyImage(file) {
-    let bitmap;
-    try { bitmap = await createImageBitmap(file); }
-    catch (_) { throw new Error("Could not read " + file.name + ". Please use a JPG, PNG, or WEBP image."); }
-    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    let source, width, height, cleanup = () => {};
+    if (typeof createImageBitmap === "function") {
+      try {
+        source = await createImageBitmap(file);
+        width = source.width; height = source.height;
+        cleanup = () => source.close && source.close();
+      } catch (_) {}
+    }
+    if (!source) {
+      const objectUrl = URL.createObjectURL(file);
+      const image = new Image();
+      try {
+        await new Promise((resolve,reject) => {
+          image.onload = resolve;
+          image.onerror = () => reject(new Error("Could not read " + file.name + ". Use a JPG, PNG, or WEBP image."));
+          image.src = objectUrl;
+        });
+      } catch (error) { URL.revokeObjectURL(objectUrl); throw error; }
+      source = image; width = image.naturalWidth; height = image.naturalHeight;
+      cleanup = () => URL.revokeObjectURL(objectUrl);
+    }
+    const scale = Math.min(1, 1920 / Math.max(width, height));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
     const context = canvas.getContext("2d");
-    if (!context) { bitmap.close(); throw new Error("Your browser could not prepare this image."); }
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.82));
+    if (!context) { cleanup(); throw new Error("Your browser could not prepare this image."); }
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    cleanup();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.78));
     if (!blob) throw new Error("Could not compress " + file.name + ". Try another image.");
-    const extension = blob.type === "image/webp" ? "webp" : "png";
+    const mime = blob.type || "image/png";
+    const extension = mime === "image/webp" ? "webp" : mime === "image/jpeg" ? "jpg" : "png";
     const baseName = file.name.replace(/\\.[^.]+$/, "");
-    return new File([blob], baseName + "." + extension, {type:blob.type || "image/png",lastModified:Date.now()});
+    return new File([blob], baseName + "." + extension, {type:mime,lastModified:Date.now()});
   }
   function renderPartyImagePreview() {
     const wrap = document.getElementById("np-preview");
@@ -1659,7 +1688,7 @@
     const tiers = draftTiers.map(t => ({name:String(t.name || "").trim(),price:Number(t.price)})).filter(t => t.name && Number.isFinite(t.price) && t.price >= 0);
     if (!tiers.length) { showToast("Add at least one valid ticket tier."); return; }
     const submit = e.target.querySelector('button[type="submit"]');
-    submit.disabled = true; submit.textContent = "Publishing…";
+    submit.disabled = true; submit.textContent = "Saving event…";
     try {
       const organizer = await ensureOrganizer();
       const slugBase = title.toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48) || "party";
@@ -1677,6 +1706,7 @@
       const tierInsert = await sb.from("ticket_types").insert(tierRows);
       if (tierInsert.error) throw tierInsert.error;
       const imageRows = [];
+      if (pendingPartyFiles.length) submit.textContent = "Uploading photos…";
       for (let i=0;i<pendingPartyFiles.length;i++) {
         const originalFile = pendingPartyFiles[i];
         const file = await preparePartyImage(originalFile);
@@ -1691,6 +1721,7 @@
         const imgs = await sb.from("event_images").insert(imageRows);
         if (imgs.error) throw imgs.error;
       }
+      submit.textContent = "Finishing event…";
       const publishUpdate = await sb.from("events").update({
         cover_image_url:imageRows.length ? imageRows[0].image_url : null,
         status:"published"
@@ -1720,19 +1751,21 @@
         .select("id,title,city,category,is_spotlight,ticket_types(id,name,price_kobo,quantity_total,quantity_sold)")
         .eq("organizer_id",organizer.id).order("created_at",{ascending:false});
       if (eventError) throw eventError;
-      const {data:orders,error:ordersError} = await sb.from("orders")
-        .select("status,total_kobo,order_items(ticket_type_id,quantity,line_total_kobo)").eq("status","paid");
-      if (ordersError) throw ordersError;
       const {data:tickets,error:ticketsError} = await sb.from("tickets")
-        .select("event_id,status").in("event_id",(events || []).map(x=>x.id).length ? (events || []).map(x=>x.id) : ["00000000-0000-0000-0000-000000000000"]);
+        .select("event_id,ticket_type_id,status").in("event_id",(events || []).map(x=>x.id).length ? (events || []).map(x=>x.id) : ["00000000-0000-0000-0000-000000000000"]);
       if (ticketsError) throw ticketsError;
-      const typeToEvent = {};
-      (events || []).forEach(ev => (ev.ticket_types || []).forEach(tt => {typeToEvent[tt.id]=ev.id;}));
-      const revenue = {}, sold = {};
-      (orders || []).forEach(order => (order.order_items || []).forEach(item => {
-        const eventId = typeToEvent[item.ticket_type_id];
-        if (eventId) { revenue[eventId]=(revenue[eventId] || 0)+Number(item.line_total_kobo || 0); sold[eventId]=(sold[eventId] || 0)+Number(item.quantity || 0); }
+      const typeToEvent = {}, typePrices = {};
+      (events || []).forEach(ev => (ev.ticket_types || []).forEach(tt => {
+        typeToEvent[tt.id]=ev.id; typePrices[tt.id]=Number(tt.price_kobo || 0);
       }));
+      const revenue = {}, sold = {};
+      (tickets || []).forEach(ticket => {
+        const eventId = typeToEvent[ticket.ticket_type_id];
+        if (eventId && ["valid","used"].includes(ticket.status)) {
+          revenue[eventId]=(revenue[eventId] || 0)+(typePrices[ticket.ticket_type_id] || 0);
+          sold[eventId]=(sold[eventId] || 0)+1;
+        }
+      });
       const total = Object.values(revenue).reduce((a,b)=>a+b,0);
       rev.textContent = formatNGN(total / 100);
       container.innerHTML = (events || []).map(ev => {
