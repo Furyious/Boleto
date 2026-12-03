@@ -241,6 +241,16 @@
         <div id="admin-party-revenue" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
       </div>
 
+      <!-- Worker access -->
+      <section id="worker-management" class="p-4 sm:p-5 rounded-2xl bg-surface border border-line space-y-4">
+        <div><h3 class="font-bold text-sm text-white">Team &amp; Gate Workers</h3><p class="text-xs text-zinc-400 mt-1">Invite trusted staff to scan tickets. Workers cannot view revenue or edit events.</p></div>
+        <form id="worker-invite-form" class="flex flex-col sm:flex-row gap-2">
+          <input id="worker-email" type="email" required autocomplete="email" placeholder="worker@example.com" class="min-w-0 flex-1 px-3.5 py-3 rounded-xl bg-obsidian border border-line text-xs text-white" />
+          <button id="worker-invite-button" type="submit" class="min-h-11 px-4 rounded-xl bg-mint text-obsidian text-xs font-extrabold">+ Add worker</button>
+        </form>
+        <div id="workers-list" class="space-y-2"><p class="text-xs text-zinc-500">Loading workers…</p></div>
+      </section>
+
       <!-- Create New Party Form -->
       <form id="create-party-form" onsubmit="handleCreateParty(event)" class="p-4 sm:p-5 rounded-2xl bg-surface border border-line space-y-4">
         <h3 class="font-bold text-sm text-white">Create New Party</h3>
@@ -1283,6 +1293,7 @@
   const BOLETO_PASSES_KEY = "boleto_verified_passes";
   const sb = window.supabase.createClient(BOLETO_SUPABASE_URL, BOLETO_SUPABASE_KEY);
   let boletoOrganizer = null;
+  let boletoAccess = { role: "none", organizerId: null };
   let pendingPartyFiles = [];
   let activePartyImages = [];
 
@@ -1381,7 +1392,32 @@
     boletoOrganizer = created.data;
     return created.data;
   }
+  function updateAccessNavigation() {
+    const canAdmin = !!state.user && boletoAccess.role !== "gate";
+    const canScan = !!state.user && (boletoAccess.role === "owner" || boletoAccess.role === "gate");
+    ["nav-admin","bnav-admin"].forEach(id => { const el=document.getElementById(id); if(el) el.classList.toggle("hidden",!canAdmin); });
+    ["nav-scan","bnav-scan"].forEach(id => { const el=document.getElementById(id); if(el) el.classList.toggle("hidden",!canScan); });
+  }
+  async function refreshBoletoAccess() {
+    boletoAccess = { role: "none", organizerId: null };
+    if (!state.user) { updateAccessNavigation(); return; }
+    const {data:owned,error:ownerError} = await sb.from("organizers").select("id").eq("owner_id",state.user.id).maybeSingle();
+    if (ownerError) throw ownerError;
+    if (owned) { boletoOrganizer = owned; boletoAccess = { role: "owner", organizerId: owned.id }; }
+    else {
+      const {data:staff,error:staffError} = await sb.from("organizer_staff").select("organizer_id")
+        .eq("user_id",state.user.id).eq("is_active",true).order("created_at",{ascending:true}).limit(1).maybeSingle();
+      if (staffError) throw staffError;
+      if (staff) boletoAccess = { role: "gate", organizerId: staff.organizer_id };
+    }
+    updateAccessNavigation();
+  }
   function setTab(tab) {
+    if (tab === "admin" || tab === "scan") {
+      if (!state.user) { openAuthModal("login"); showToast("Log in to access organizer tools."); return; }
+      if (tab === "admin" && boletoAccess.role === "gate") { showToast("Gate workers only have scanner access."); return; }
+      if (tab === "scan" && !["owner","gate"].includes(boletoAccess.role)) { showToast("Scanner access is restricted to assigned workers."); return; }
+    }
     state.tab = tab;
     ["explore", "passes", "admin", "scan"].forEach(t => {
       const view = document.getElementById("view-" + t);
@@ -1391,12 +1427,11 @@
       const bnav = document.getElementById("bnav-" + t);
       if (bnav) bnav.className = t === tab ? "py-2.5 flex flex-col items-center gap-0.5 font-semibold text-mint" : "py-2.5 flex flex-col items-center gap-0.5 text-zinc-400";
     });
+    updateAccessNavigation();
     if (tab === "explore") { renderSpotlight(); renderParties(); }
     if (tab === "passes") renderPasses();
-    if (tab === "admin" || tab === "scan") {
-      if (!state.user) { openAuthModal("login"); showToast("Log in to access organizer tools."); return; }
-      ensureOrganizer().then(() => { if (tab === "admin") renderAdmin(); }).catch(e => showToast(e.message || "Organizer access unavailable."));
-    }
+    if (tab === "admin") ensureOrganizer().then(async () => { await refreshBoletoAccess(); renderAdmin(); })
+      .catch(e => showToast(e.message || "Organizer access unavailable."));
   }
   function setCity(city) {
     state.city = city;
@@ -1843,12 +1878,14 @@
     }
   }
   async function renderAdmin() {
-    if (!state.user) return;
+    if (!state.user || boletoAccess.role === "gate") return;
     const rev = document.getElementById("admin-total-rev");
     const container = document.getElementById("admin-party-revenue");
     container.innerHTML = '<div class="text-xs text-zinc-400">Loading organizer data…</div>';
     try {
       const organizer = await ensureOrganizer();
+      boletoOrganizer = organizer;
+      await renderWorkers(organizer.id);
       const {data:events,error:eventError} = await sb.from("events")
         .select("id,title,city,category,is_spotlight,ticket_types(id,name,price_kobo,quantity_total,quantity_sold)")
         .eq("organizer_id",organizer.id).order("created_at",{ascending:false});
@@ -1878,6 +1915,46 @@
       console.error(err); container.innerHTML = '<div class="text-xs text-rose-300">Could not load organizer data: ' + safeText(err.message) + '</div>';
     }
   }
+  async function renderWorkers(organizerId) {
+    const list = document.getElementById("workers-list");
+    const form = document.getElementById("worker-invite-form");
+    if (!list || !organizerId) return;
+    const {data,error} = await sb.from("organizer_staff").select("id,email,is_active,created_at")
+      .eq("organizer_id",organizerId).order("created_at",{ascending:false});
+    if (error) { list.innerHTML = '<p class="text-xs text-rose-300">Could not load workers: ' + safeText(error.message) + '</p>'; return; }
+    list.innerHTML = (data || []).map(worker =>
+      '<div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-card border border-line"><div class="min-w-0"><p class="text-xs font-semibold text-white truncate">' + safeText(worker.email) + '</p><p class="text-[10px] text-zinc-500 mt-1">' + (worker.is_active ? 'Gate access active' : 'Access deactivated') + '</p></div>' +
+      (worker.is_active ? '<button type="button" data-deactivate-worker="' + safeText(worker.id) + '" class="shrink-0 px-3 py-2 rounded-lg border border-rose-500/30 text-rose-300 text-[10px] font-bold">Remove access</button>' : '<span class="text-[10px] text-zinc-500">Inactive</span>') + '</div>'
+    ).join("") || '<p class="text-xs text-zinc-500">No workers added yet.</p>';
+    if (form && !form.dataset.bound) { form.dataset.bound = "1"; form.addEventListener("submit", inviteOrganizerWorker); }
+    if (!list.dataset.bound) {
+      list.dataset.bound = "1";
+      list.addEventListener("click", async event => {
+        const button = event.target.closest("[data-deactivate-worker]");
+        if (!button) return;
+        if (!confirm("Remove this worker’s scanner access?")) return;
+        button.disabled = true;
+        const {data,error:invokeError} = await sb.functions.invoke("manage-organizer-worker", { body: { action: "deactivate", workerId: button.dataset.deactivateWorker } });
+        if (invokeError || data?.error) { showToast(data?.error || invokeError.message || "Could not remove worker."); button.disabled = false; return; }
+        showToast(data.message || "Worker access deactivated.");
+        await renderWorkers(organizerId);
+      });
+    }
+  }
+  async function inviteOrganizerWorker(event) {
+    event.preventDefault();
+    if (boletoAccess.role !== "owner") { showToast("Only the organizer owner can add workers."); return; }
+    const input = document.getElementById("worker-email");
+    const button = document.getElementById("worker-invite-button");
+    button.disabled = true; button.textContent = "Adding…";
+    try {
+      const {data,error} = await sb.functions.invoke("manage-organizer-worker", { body: { action: "invite", email: input.value.trim() } });
+      if (error || data?.error) throw new Error(data?.error || error.message || "Could not add worker.");
+      input.value = ""; showToast(data.message || "Worker added.");
+      await renderWorkers(boletoOrganizer.id);
+    } catch (err) { showToast(err.message || "Could not add worker."); }
+    finally { button.disabled = false; button.textContent = "+ Add worker"; }
+  }
   let boletoQrScanner = null;
   async function startBoletoScanner() {
     const reader = document.getElementById("boleto-qr-reader");
@@ -1885,6 +1962,7 @@
     const start = document.getElementById("start-qr-scanner");
     const stop = document.getElementById("stop-qr-scanner");
     if (!state.user) { openAuthModal("login"); return; }
+    if (!["owner","gate"].includes(boletoAccess.role)) { showGateResult("Your account is not assigned to scan tickets.", "error"); return; }
     if (!window.Html5Qrcode) {
       status.textContent = "Scanner library unavailable";
       showGateResult("Camera scanner could not load. Use manual ticket entry.", "error");
@@ -1942,6 +2020,7 @@
   async function handleVerifyCode(e) {
     if (e && e.preventDefault) e.preventDefault();
     if (!state.user) { openAuthModal("login"); return; }
+    if (!["owner","gate"].includes(boletoAccess.role)) { showGateResult("Your account is not assigned to scan tickets.", "error"); return; }
     const input = document.getElementById("scan-code-input");
     const code = input.value.trim().replace(/^.*?(?:https?:\/\/[^\s]+[?&](?:token|qr|code)=)?/i, function(v) { return v; });
     const box = document.getElementById("scan-result");
@@ -2005,7 +2084,7 @@
   async function logoutUser() {
     const {error} = await sb.auth.signOut();
     if (error) { showToast("Could not log out."); return; }
-    state.user = null; boletoOrganizer = null; renderAuthArea();
+    state.user = null; boletoOrganizer = null; boletoAccess = { role: "none", organizerId: null }; renderAuthArea(); updateAccessNavigation();
     if (state.tab === "admin" || state.tab === "scan") setTab("explore");
     showToast("Logged out.");
   }
@@ -2026,18 +2105,23 @@
     loadLocalPasses();
     const {data} = await sb.auth.getSession();
     state.user = data.session ? data.session.user : null;
+    try { await refreshBoletoAccess(); } catch (accessError) { console.error(accessError); }
     renderAuthArea(); updatePassCounters(); renderCustomTierRows();
     await loadParties();
-    if (state.user && state.tab === "admin") renderAdmin();
+    if (state.user && state.tab === "admin" && boletoAccess.role !== "gate") renderAdmin();
     const params = new URLSearchParams(window.location.search);
     const reference = params.get("reference") || params.get("trxref");
     if (reference && /^BOL-[A-F0-9]{24}$/.test(reference)) await verifyReturnedPayment(reference);
   }
   sb.auth.onAuthStateChange((_event,session) => {
     state.user = session ? session.user : null;
+    if (!state.user) { boletoOrganizer = null; boletoAccess = { role: "none", organizerId: null }; }
     renderAuthArea();
-    if (!state.user) boletoOrganizer = null;
-    if (state.tab === "admin" && state.user) renderAdmin();
+    setTimeout(async () => {
+      try { await refreshBoletoAccess(); } catch (accessError) { console.error(accessError); }
+      if (state.tab === "admin" && state.user && boletoAccess.role !== "gate") renderAdmin();
+      if (state.tab === "scan" && !["owner","gate"].includes(boletoAccess.role)) setTab("explore");
+    },0);
   });
   setInterval(updateCountdowns,1000);
   setInterval(() => {
