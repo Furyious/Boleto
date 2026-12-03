@@ -1846,6 +1846,19 @@
     if (state.tab === "admin" || state.tab === "scan") setTab("explore");
     showToast("Logged out.");
   }
+  // Bind the production Supabase uploader explicitly. The page previously had
+  // legacy demo handlers with the same names, so do not rely on inline globals.
+  const partyPhotoInput = document.getElementById("np-files");
+  if (partyPhotoInput) {
+    partyPhotoInput.removeAttribute("onchange");
+    partyPhotoInput.addEventListener("change", handleLocalPartyPhotos);
+  }
+  const createPartyForm = document.getElementById("create-party-form");
+  if (createPartyForm) {
+    createPartyForm.removeAttribute("onsubmit");
+    createPartyForm.addEventListener("submit", handleCreateParty);
+  }
+
   async function initializeBoleto() {
     loadLocalPasses();
     const {data} = await sb.auth.getSession();
