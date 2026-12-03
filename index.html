@@ -1710,7 +1710,7 @@
       for (let i=0;i<pendingPartyFiles.length;i++) {
         const originalFile = pendingPartyFiles[i];
         const file = await preparePartyImage(originalFile);
-        const ext = file.type === "image/webp" ? "webp" : "png";
+        const ext = file.type === "image/webp" ? "webp" : file.type === "image/jpeg" ? "jpg" : "png";
         const path = state.user.id + "/" + eventId + "/" + crypto.randomUUID() + "." + ext;
         const upload = await sb.storage.from("event-images").upload(path,file,{contentType:file.type,cacheControl:"3600",upsert:false});
         if (upload.error) throw new Error("Photo upload failed (" + originalFile.name + "): " + upload.error.message);
