@@ -65,9 +65,12 @@
     #ticket-view-modal { overscroll-behavior: contain; }
     body.ticket-open { overflow: hidden; }
     @media (max-width: 640px) {
+      body { padding-bottom: calc(5rem + env(safe-area-inset-bottom)) !important; }
       .pass-card { border-radius: 22px; }
       #view-passes > div:first-child { align-items: flex-start; gap: 12px; }
       #view-passes > div:first-child h2 { font-size: 1.35rem; }
+      .mobile-bottom-nav { display: flex; padding-bottom: env(safe-area-inset-bottom); }
+      .mobile-bottom-nav > button { flex: 1 1 0; min-width: 0; min-height: 56px; justify-content: center; }
     }
     @media print {
       body * { visibility: hidden !important; }
@@ -358,7 +361,7 @@
   </main>
 
   <!-- Bottom Navigation (Mobile) -->
-  <nav class="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur border-t border-line grid grid-cols-4 text-[11px]">
+  <nav class="mobile-bottom-nav sm:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur border-t border-line text-[11px]">
     <button type="button" id="bnav-explore" onclick="setTab('explore')" class="py-2.5 flex flex-col items-center gap-0.5 font-semibold text-mint">
       <span>Explore</span>
     </button>
@@ -377,7 +380,7 @@
   <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
     <div class="w-full max-w-lg rounded-2xl bg-surface border border-line overflow-hidden my-auto">
       <div class="relative h-56 bg-obsidian">
-        <img id="detail-img" src="" alt="" onerror="this.style.display='none'" class="w-full h-full object-cover" />
+        <img id="detail-img" src="" alt="" onerror="this.style.display='none'" class="w-full h-full object-contain bg-obsidian" />
         <button type="button" onclick="closeDetailModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-obsidian/85 border border-line text-white text-xs font-bold flex items-center justify-center">✕</button>
         <div id="detail-countdown" class="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-obsidian/85 border border-line font-mono text-[11px] text-gold font-bold"></div>
         <div class="absolute bottom-3 right-3 flex items-center gap-1.5">
@@ -738,7 +741,7 @@
       const slideIdx = state.spotlightSlideIdx % imgs.length;
 
       document.getElementById("spotlight-slides").innerHTML = `
-        <img src="${imgs[slideIdx]}" alt="${item.title}" onerror="this.style.display='none'" class="w-full h-full object-cover ken-burns" />
+        <img src="${imgs[slideIdx]}" alt="${item.title}" onerror="this.style.display='none'" class="w-full h-full object-contain bg-obsidian p-2" />
       `;
       document.getElementById("spotlight-city").textContent = `${item.city.toUpperCase()} • ${item.date}`;
       document.getElementById("spotlight-vibe").textContent = (item.vibe || "PARTY").toUpperCase();
@@ -807,7 +810,7 @@
         return `
           <div class="rounded-2xl bg-surface border border-line overflow-hidden flex flex-col">
             <div class="relative h-44 bg-obsidian cursor-pointer" onclick="openDetailModal('${p.id}')">
-              <img src="${imgs[idx]}" alt="${p.title}" onerror="this.style.display='none'" class="w-full h-full object-cover transition-all duration-500" />
+              <img src="${imgs[idx]}" alt="${p.title}" onerror="this.style.display='none'" class="w-full h-full object-contain bg-obsidian transition-all duration-500" />
               <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
                 <span class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] font-bold text-gold">${p.city}</span>
                 <span class="px-2 py-0.5 rounded bg-obsidian/85 border border-line font-mono text-[10px] text-zinc-200">${p.vibe}</span>
