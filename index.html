@@ -1588,10 +1588,47 @@
   function addDraftTier() { draftTiers.push({name:"Custom Tier",price:5000}); renderCustomTierRows(); }
   function removeDraftTier(i) { if (draftTiers.length > 1) { draftTiers.splice(i,1); renderCustomTierRows(); } }
   function handleLocalPartyPhotos(e) {
-    pendingPartyFiles = Array.from(e.target.files || []);
-    pendingPartyImages = pendingPartyFiles.map(f => URL.createObjectURL(f));
-    document.getElementById("np-file-label").textContent = pendingPartyFiles.length + " photo(s) selected";
+    const files = Array.from(e.target.files || []);
+    if (files.length > 8) {
+      showToast("Choose up to 8 photos per event.");
+      e.target.value = "";
+      return;
+    }
+    const invalid = files.find(f => !["image/jpeg","image/png","image/webp"].includes(f.type));
+    if (invalid) {
+      showToast("Use JPG, PNG, or WEBP photos. Convert HEIC/HEIF images to JPG first.");
+      e.target.value = "";
+      return;
+    }
+    const oversized = files.find(f => f.size > 15 * 1024 * 1024);
+    if (oversized) {
+      showToast("Each photo must be smaller than 15 MB.");
+      e.target.value = "";
+      return;
+    }
+    pendingPartyImages.forEach(src => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); });
+    pendingPartyFiles = files;
+    pendingPartyImages = files.map(f => URL.createObjectURL(f));
+    document.getElementById("np-file-label").textContent = files.length + " photo(s) selected";
     renderPartyImagePreview();
+  }
+  async function preparePartyImage(file) {
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); }
+    catch (_) { throw new Error("Could not read " + file.name + ". Please use a JPG, PNG, or WEBP image."); }
+    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) { bitmap.close(); throw new Error("Your browser could not prepare this image."); }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.82));
+    if (!blob) throw new Error("Could not compress " + file.name + ". Try another image.");
+    const extension = blob.type === "image/webp" ? "webp" : "png";
+    const baseName = file.name.replace(/\\.[^.]+$/, "");
+    return new File([blob], baseName + "." + extension, {type:blob.type || "image/png",lastModified:Date.now()});
   }
   function renderPartyImagePreview() {
     const wrap = document.getElementById("np-preview");
@@ -1625,9 +1662,11 @@
     submit.disabled = true; submit.textContent = "Publishing…";
     try {
       const organizer = await ensureOrganizer();
+      const slugBase = title.toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48) || "party";
+      const eventSlug = slugBase + "-" + crypto.randomUUID().slice(0,8);
       const created = await sb.from("events").insert({
-        organizer_id:organizer.id,title:title,category:vibe,venue_name:venue,city:city,
-        starts_at:startsAt.toISOString(),lineup:dj || "Boleto Lineup",is_spotlight:spotlight,status:"published"
+        organizer_id:organizer.id,title:title,slug:eventSlug,category:vibe,venue_name:venue,city:city,
+        starts_at:startsAt.toISOString(),lineup:dj || "Boleto Lineup",is_spotlight:spotlight,status:"draft"
       }).select("id").single();
       if (created.error) throw created.error;
       const eventId = created.data.id;
@@ -1639,20 +1678,25 @@
       if (tierInsert.error) throw tierInsert.error;
       const imageRows = [];
       for (let i=0;i<pendingPartyFiles.length;i++) {
-        const file = pendingPartyFiles[i];
-        const ext = (file.name.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi,"").toLowerCase() || "jpg";
+        const originalFile = pendingPartyFiles[i];
+        const file = await preparePartyImage(originalFile);
+        const ext = file.type === "image/webp" ? "webp" : "png";
         const path = state.user.id + "/" + eventId + "/" + crypto.randomUUID() + "." + ext;
-        const upload = await sb.storage.from("event-images").upload(path,file,{contentType:file.type || "image/jpeg",upsert:false});
-        if (upload.error) throw upload.error;
+        const upload = await sb.storage.from("event-images").upload(path,file,{contentType:file.type,cacheControl:"3600",upsert:false});
+        if (upload.error) throw new Error("Photo upload failed (" + originalFile.name + "): " + upload.error.message);
         const publicUrl = sb.storage.from("event-images").getPublicUrl(path).data.publicUrl;
         imageRows.push({event_id:eventId,image_url:publicUrl,position:i});
       }
       if (imageRows.length) {
         const imgs = await sb.from("event_images").insert(imageRows);
         if (imgs.error) throw imgs.error;
-        await sb.from("events").update({cover_image_url:imageRows[0].image_url}).eq("id",eventId);
       }
-      pendingPartyImages.forEach(src => URL.revokeObjectURL(src));
+      const publishUpdate = await sb.from("events").update({
+        cover_image_url:imageRows.length ? imageRows[0].image_url : null,
+        status:"published"
+      }).eq("id",eventId);
+      if (publishUpdate.error) throw publishUpdate.error;
+      pendingPartyImages.forEach(src => { if (src.startsWith("blob:")) URL.revokeObjectURL(src); });
       pendingPartyFiles = []; pendingPartyImages = [];
       draftTiers = [{name:"Regular",price:3500},{name:"VIP",price:12000}];
       renderCustomTierRows(); document.getElementById("np-file-label").textContent = "Choose photos from your device (multiple allowed)";
