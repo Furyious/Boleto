@@ -52,6 +52,31 @@
       -ms-overflow-style: none;
       scrollbar-width: none;
     }
+
+    /* Boleto mobile-first polish */
+    :root { color-scheme: dark; }
+    button, input, select { -webkit-tap-highlight-color: transparent; }
+    button { transition: transform .16s ease, border-color .16s ease, background-color .16s ease, opacity .16s ease; }
+    button:active { transform: scale(.98); }
+    input, select { min-height: 44px; }
+    :focus-visible { outline: 2px solid #34d399; outline-offset: 3px; }
+    .pass-card { box-shadow: 0 16px 40px rgba(0,0,0,.22); }
+    .ticket-dash { border-top: 1px dashed rgba(161,161,170,.35); }
+    #ticket-view-modal { overscroll-behavior: contain; }
+    body.ticket-open { overflow: hidden; }
+    @media (max-width: 640px) {
+      .pass-card { border-radius: 22px; }
+      #view-passes > div:first-child { align-items: flex-start; gap: 12px; }
+      #view-passes > div:first-child h2 { font-size: 1.35rem; }
+    }
+    @media print {
+      body * { visibility: hidden !important; }
+      #ticket-view-modal, #ticket-view-modal * { visibility: visible !important; }
+      #ticket-view-modal { position: absolute !important; inset: 0 !important; display: block !important; background: white !important; overflow: visible !important; padding: 0 !important; }
+      #ticket-view-modal > div { max-width: 520px !important; margin: 0 auto !important; padding: 0 !important; }
+      .ticket-paper { box-shadow: none !important; }
+      .no-print { display: none !important; }
+    }
   </style>
 </head>
 <body class="min-h-screen bg-obsidian text-zinc-100 pb-20 sm:pb-8 overflow-x-hidden">
@@ -159,6 +184,44 @@
       </div>
       <div id="passes-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
     </section>
+
+    <!-- Full-screen digital ticket -->
+    <div id="ticket-view-modal" class="hidden fixed inset-0 z-[70] bg-obsidian/98 backdrop-blur-xl overflow-y-auto">
+      <div class="min-h-full max-w-lg mx-auto px-4 py-5 sm:py-8 flex flex-col justify-center">
+        <div class="flex items-center justify-between mb-5 no-print">
+          <button type="button" onclick="closePassTicket()" class="min-h-11 px-3 rounded-xl bg-surface border border-line text-sm font-semibold text-white">← Back to passes</button>
+          <span class="text-[10px] tracking-[.2em] text-mint font-extrabold">BOLETO</span>
+        </div>
+        <article class="ticket-paper rounded-[28px] overflow-hidden bg-white text-zinc-950 shadow-2xl">
+          <div class="relative p-6 text-white bg-gradient-to-br from-zinc-950 via-zinc-900 to-emerald-950">
+            <div class="absolute -right-12 -top-12 w-40 h-40 rounded-full border border-white/10"></div>
+            <p class="text-[10px] font-extrabold tracking-[.24em] text-emerald-300">YOUR ENTRY PASS</p>
+            <h2 id="ticket-view-event" class="relative text-2xl font-black leading-tight mt-3 break-words">Boleto Event</h2>
+            <p id="ticket-view-meta" class="relative text-xs text-zinc-300 mt-2"></p>
+            <div class="mt-5"><span id="ticket-view-status" class="inline-flex px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-mint/15 text-mint">VALID FOR ENTRY</span></div>
+          </div>
+          <div class="p-6">
+            <div class="grid grid-cols-2 gap-4">
+              <div><p class="text-[10px] uppercase tracking-wider text-zinc-500">Ticket type</p><p id="ticket-view-tier" class="font-extrabold text-sm mt-1">General Admission</p></div>
+              <div><p class="text-[10px] uppercase tracking-wider text-zinc-500">Attendee</p><p id="ticket-view-name" class="font-extrabold text-sm mt-1 break-words">Ticket holder</p></div>
+              <div><p class="text-[10px] uppercase tracking-wider text-zinc-500">Paid</p><p id="ticket-view-price" class="font-extrabold text-sm mt-1">₦0</p></div>
+              <div><p class="text-[10px] uppercase tracking-wider text-zinc-500">Ticket code</p><p id="ticket-view-code" class="font-mono font-extrabold text-xs mt-1 break-all"></p></div>
+            </div>
+            <div class="ticket-dash my-6"></div>
+            <div class="flex flex-col items-center text-center">
+              <div id="ticket-view-qr" class="p-3 bg-white rounded-2xl border border-zinc-200"></div>
+              <p class="text-xs font-extrabold tracking-widest mt-4">SCAN AT THE GATE</p>
+              <p class="text-[10px] text-zinc-500 mt-1">Keep this QR code private. Each pass admits one attendee.</p>
+            </div>
+          </div>
+          <div class="h-2 bg-gradient-to-r from-emerald-500 via-mint to-amber-400"></div>
+        </article>
+        <div class="grid grid-cols-2 gap-3 mt-4 no-print">
+          <button type="button" onclick="printPassTicket()" class="min-h-12 rounded-xl bg-surface border border-line text-white text-sm font-bold">Print / Save PDF</button>
+          <button type="button" onclick="closePassTicket()" class="min-h-12 rounded-xl bg-mint text-obsidian text-sm font-extrabold">Done</button>
+        </div>
+      </div>
+    </div>
 
     <!-- ADMIN VIEW -->
     <section id="view-admin" class="hidden space-y-6">
@@ -1573,17 +1636,41 @@
     updatePassCounters();
     const list = document.getElementById("passes-list");
     if (!state.passes || !state.passes.length) {
-      list.innerHTML = '<div class="col-span-full p-8 text-center rounded-2xl bg-surface border border-line text-xs text-zinc-400">No verified passes yet. Buy a pass from Explore.</div>';
+      list.innerHTML = '<div class="col-span-full p-8 text-center rounded-2xl bg-surface border border-line text-xs text-zinc-400"><div class="text-3xl mb-3">🎟️</div><p class="text-white font-bold text-sm mb-1">Your passes live here</p><p>Buy a ticket from Explore and your gate-ready pass will appear here.</p><button type="button" onclick="setTab(\'explore\')" class="mt-4 px-4 py-2.5 rounded-xl bg-mint text-obsidian font-bold">Explore events</button></div>';
       return;
     }
     list.innerHTML = state.passes.map((p,i) =>
-      '<div class="p-4 rounded-2xl bg-surface border border-line flex items-center justify-between gap-3"><div class="min-w-0 space-y-1"><div class="flex items-center gap-2"><span class="font-mono text-xs font-extrabold text-mint break-all">' + safeText(p.code) + '</span><span class="px-2 py-0.5 rounded text-[10px] font-bold ' + (p.checkedIn ? "bg-emerald-500/20 text-emerald-300" : "bg-gold/15 text-gold") + '">' + (p.checkedIn ? "CHECKED IN" : "VALID") + '</span></div><h3 class="font-extrabold text-sm text-white truncate">' + safeText(p.partyTitle) + '</h3><p class="text-xs text-zinc-400">' + safeText(p.tierName) + ' • ' + formatNGN(p.amount) + '</p><p class="text-[11px] text-zinc-500">' + safeText(p.reference || "") + '</p></div><div id="qr-' + i + '" class="p-2 rounded-xl bg-white shrink-0"></div></div>'
+      '<article class="pass-card rounded-2xl overflow-hidden bg-surface border border-line shadow-lg"><div class="h-1.5 bg-gradient-to-r from-mint via-emerald-300 to-gold"></div><div class="p-4 sm:p-5"><div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="text-[10px] uppercase tracking-[.18em] font-bold text-mint">BOLETO • DIGITAL PASS</p><h3 class="font-extrabold text-base sm:text-lg text-white mt-1 break-words">' + safeText(p.partyTitle || "Boleto Event") + '</h3><p class="text-xs text-zinc-400 mt-1">' + safeText([p.city,p.date].filter(Boolean).join(" • ") || "Event details") + '</p></div><span class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-extrabold ' + (p.checkedIn ? "bg-emerald-500/15 text-emerald-300" : "bg-gold/15 text-gold") + '">' + (p.checkedIn ? "USED" : "VALID") + '</span></div><div class="ticket-dash my-4"></div><div class="flex items-center justify-between gap-3"><div class="min-w-0"><p class="text-[10px] text-zinc-500 uppercase tracking-wider">Ticket type</p><p class="text-sm font-bold text-white">' + safeText(p.tierName || "General Admission") + '</p><p class="text-xs text-zinc-400 mt-1">' + formatNGN(p.amount) + ' • ' + safeText(p.buyerName || "Ticket holder") + '</p></div><div id="qr-' + i + '" class="p-2.5 rounded-xl bg-white shrink-0"></div></div><div class="mt-4 flex items-center justify-between gap-2"><span class="font-mono text-[11px] text-zinc-400 break-all">' + safeText(p.code) + '</span><button type="button" onclick="openPassTicket(' + i + ')" class="min-h-11 px-4 rounded-xl bg-mint text-obsidian text-xs font-extrabold">View ticket</button></div></div></article>'
     ).join("");
     if (window.QRCode) state.passes.forEach((p,i) => {
       const el = document.getElementById("qr-" + i);
-      if (el) new QRCode(el,{text:p.code,width:76,height:76,correctLevel:QRCode.CorrectLevel.M});
+      if (el) new QRCode(el,{text:p.code,width:92,height:92,correctLevel:QRCode.CorrectLevel.H});
     });
   }
+  function openPassTicket(index) {
+    const pass = state.passes && state.passes[index];
+    if (!pass) return;
+    const modal = document.getElementById("ticket-view-modal");
+    document.getElementById("ticket-view-event").textContent = pass.partyTitle || "Boleto Event";
+    document.getElementById("ticket-view-meta").textContent = [pass.city,pass.date].filter(Boolean).join(" • ") || "Keep this pass ready at the entrance";
+    document.getElementById("ticket-view-tier").textContent = pass.tierName || "General Admission";
+    document.getElementById("ticket-view-name").textContent = pass.buyerName || "Ticket holder";
+    document.getElementById("ticket-view-price").textContent = formatNGN(pass.amount);
+    document.getElementById("ticket-view-code").textContent = pass.code || "";
+    document.getElementById("ticket-view-status").textContent = pass.checkedIn ? "ALREADY USED" : "VALID FOR ENTRY";
+    document.getElementById("ticket-view-status").className = "inline-flex px-3 py-1.5 rounded-full text-[11px] font-extrabold " + (pass.checkedIn ? "bg-emerald-500/15 text-emerald-300" : "bg-mint/15 text-mint");
+    const qr = document.getElementById("ticket-view-qr");
+    qr.innerHTML = "";
+    if (window.QRCode) new QRCode(qr,{text:pass.code,width:220,height:220,correctLevel:QRCode.CorrectLevel.H});
+    modal.dataset.passIndex = String(index);
+    modal.classList.remove("hidden");
+    document.body.classList.add("ticket-open");
+  }
+  function closePassTicket() {
+    document.getElementById("ticket-view-modal").classList.add("hidden");
+    document.body.classList.remove("ticket-open");
+  }
+  function printPassTicket() { window.print(); }
   function renderCustomTierRows() {
     const wrap = document.getElementById("np-tiers-list");
     if (!wrap) return;
